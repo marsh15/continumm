@@ -68,8 +68,8 @@ retain a clean-commit run for reproducible evidence.
 The existing [Render Blueprint](../render.yaml) starts the API web process only.
 It now includes the runtime database URL required by production settings. This
 addition does not create a worker, a database role, migrations, or a deployment.
-The health endpoint `/health/live` proves process liveness; `/health/ready` still
-returns 503 and does not establish that a live workflow is available.
+The health endpoint `/health/live` proves process liveness; `/health/ready` checks
+runtime database connectivity but does not establish that a live workflow is available.
 
 Before the live demonstration can run:
 

@@ -18,7 +18,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 
@@ -373,6 +374,22 @@ def create_app(
                 "Run history is temporarily unavailable.",
             ),
             "not_found": ("not_found", "The requested API resource was not found."),
+            "public_admission_disabled": (
+                "public_admission_disabled",
+                "Task submission is not open yet.",
+            ),
+            "credential_count_limit": (
+                "credential_count_limit",
+                "The saved key limit has been reached. Revoke a key first.",
+            ),
+            "credential_encryption_unconfigured": (
+                "credential_encryption_unconfigured",
+                "Key storage is not configured on this service.",
+            ),
+            "credential_storage_unavailable": (
+                "credential_storage_unavailable",
+                "Key storage is temporarily unavailable.",
+            ),
         }
         auth_messages = {
             "github_auth_unavailable": "GitHub sign-in is temporarily unavailable.",
@@ -447,16 +464,23 @@ def create_app(
         response_model=HealthResponse,
         responses={503: {"model": ErrorResponse}},
     )
-    async def ready(request: Request) -> Response:
-        """Report readiness without claiming an unimplemented database check."""
+    def ready(request: Request) -> Response:
+        """Check connectivity through the runtime database pool."""
+        try:
+            with get_runtime_engine(request).connect() as connection:
+                connection.execute(text("SELECT 1"))
+        except (SQLAlchemyError, StarletteHTTPException):
+            return JSONResponse(
+                status_code=503,
+                content=ErrorResponse(
+                    code="not_ready",
+                    message="Runtime database is unavailable.",
+                    retryable=True,
+                    request_id=request.state.request_id,
+                ).model_dump(),
+            )
         return JSONResponse(
-            status_code=503,
-            content=ErrorResponse(
-                code="not_ready",
-                message="Database readiness has not been verified.",
-                retryable=True,
-                request_id=request.state.request_id,
-            ).model_dump(),
+            content=HealthResponse(status="ready", checks={"database": "ok"}).model_dump()
         )
 
     @application.get("/{asset_path:path}", include_in_schema=False)

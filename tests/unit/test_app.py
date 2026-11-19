@@ -11,6 +11,8 @@ from uuid import UUID
 
 import httpx
 import pytest
+from sqlalchemy import create_engine, event
+from sqlalchemy.exc import OperationalError
 
 from continuum_api.app import app, create_app
 from continuum_api.runtime.persistence import Principal
@@ -34,18 +36,51 @@ def test_live_endpoint_reports_process_liveness() -> None:
     UUID(response.headers["x-request-id"])
 
 
+def test_ready_endpoint_reports_runtime_database_connectivity() -> None:
+    engine = create_engine("sqlite://")
+    try:
+        response = get("/health/ready", application=create_app(runtime_engine=engine))
+    finally:
+        engine.dispose()
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ready", "checks": {"database": "ok"}}
+
+
 def test_ready_endpoint_reports_database_check_as_unavailable() -> None:
-    response = get("/health/ready")
+    engine = create_engine("sqlite://")
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def fail_query(*_args: object) -> None:
+        raise OperationalError("SELECT 1", {}, Exception("private database detail"))
+
+    try:
+        response = get("/health/ready", application=create_app(runtime_engine=engine))
+    finally:
+        engine.dispose()
 
     request_id = response.headers["x-request-id"]
     assert response.status_code == 503
     assert response.json() == {
         "code": "not_ready",
-        "message": "Database readiness has not been verified.",
+        "message": "Runtime database is unavailable.",
         "retryable": True,
         "request_id": request_id,
     }
     UUID(request_id)
+
+
+def test_ready_endpoint_reports_missing_database_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    get_settings.cache_clear()
+    monkeypatch.setenv("CONTINUUM_RUNTIME_DATABASE_URL", "")
+    try:
+        response = get("/health/ready", application=create_app())
+    finally:
+        get_settings.cache_clear()
+    assert response.status_code == 503
+    assert response.json()["code"] == "not_ready"
 
 
 def test_openapi_documents_health_and_error_response_models() -> None:

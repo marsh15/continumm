@@ -28,7 +28,7 @@ make dev
 make dev-web
 ```
 
-The API binds to `127.0.0.1:8000`. `GET /health/live` reports process liveness. `GET /health/ready` currently returns `503 not_ready` until a database connection check is implemented; it does not imply database availability. The frontend displays these actual API responses and identifies the unfinished readiness check.
+The API binds to `127.0.0.1:8000`. `GET /health/live` reports process liveness. `GET /health/ready` checks connectivity through the runtime database pool and returns `503 not_ready` if its configuration or query fails. A successful check does not establish schema compatibility or availability of the complete workflow. The frontend displays these API responses.
 
 The frontend build direction and generated OpenAPI workflow are documented in [docs/frontend.md](docs/frontend.md). Run all backend checks and frontend component tests with:
 

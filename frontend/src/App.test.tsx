@@ -37,7 +37,7 @@ describe("foundation screen", () => {
         return new Response(
           JSON.stringify({
             code: "not_ready",
-            message: "Database readiness has not been verified.",
+            message: "Runtime database is unavailable.",
             retryable: true,
             request_id: "f48f3a9a-5f95-4efa-8a67-b6eecafc9120",
           }),
@@ -101,5 +101,45 @@ describe("foundation screen", () => {
       "ready-probe-18",
     );
     expect(screen.queryByText("Available")).not.toBeInTheDocument();
+  });
+});
+
+describe("session controls", () => {
+  const jsonResponse = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+  it("shows the signed-in account and signs out with CSRF protection", async () => {
+    const calls: Array<{ url: string; method: string }> = [];
+    document.cookie = "csrf_token=csrf-test-token; path=/";
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, method: init?.method ?? "GET" });
+      if (url === "/api/v1/auth/session") {
+        return jsonResponse({ user_id: "11111111-2222-3333-4444-555555555555", github_user_id: 42, login: "octocat", expires_at: "2026-12-01T00:00:00Z" });
+      }
+      if (url === "/api/v1/auth/logout") return new Response(null, { status: 204 });
+      return jsonResponse({ status: "ok", checks: null });
+    }));
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    renderApp("/");
+
+    expect(await screen.findByText("octocat")).toBeInTheDocument();
+    (await screen.findByRole("button", { name: "Sign out" })).click();
+    await vi.waitFor(() => expect(calls).toContainEqual({ url: "/api/v1/auth/logout", method: "POST" }));
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/"));
+    document.cookie = "csrf_token=; Max-Age=0; path=/";
+  });
+
+  it("offers GitHub sign-in when there is no session", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/v1/auth/session") {
+        return jsonResponse({ code: "authentication_required", message: "Sign in", retryable: false, request_id: "r" }, 401);
+      }
+      return jsonResponse({ status: "ok", checks: null });
+    }));
+    renderApp("/");
+    const link = await screen.findByRole("link", { name: "Sign in with GitHub" });
+    expect(link).toHaveAttribute("href", "/api/v1/auth/github/start");
   });
 });

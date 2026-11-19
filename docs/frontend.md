@@ -1,8 +1,10 @@
 # Frontend console
 
-The root route remains a foundation status page. The public service has not launched, and it does not imply that sign-in, repository connection, run creation, review, or publication are available. Its live checks read `/health/live` and `/health/ready`; readiness currently reports the database check as unverified, so the page displays that API error and request ID.
+The root route remains a foundation status page. The public service has not launched, and it does not imply that sign-in, repository connection, run creation, review, or publication are available. Its live checks read `/health/live` and `/health/ready`; readiness checks runtime database connectivity and displays an API error and request ID when it fails.
 
-The direct `/runs/:runId` route reads a real run snapshot and its committed event history. There is no run-list API yet, so the route is not linked from the status page or header. Authentication is an injected backend boundary; the default app resolver returns 401. The route therefore shows the API's access error until a trusted session boundary is configured.
+The console routes are `/runs` (task list and task submission), `/runs/:runId` (snapshot and committed event history), `/runs/:runId/review`, `/settings/repositories` (saved provider keys and repository defaults) and `/operations`. The header reads `GET /api/v1/auth/session` and shows either the signed-in GitHub login with a CSRF-protected sign-out, or a link to `/api/v1/auth/github/start`. Authentication is an injected backend boundary; the default app resolver returns 401, so every page shows the API's access error or a sign-in prompt until a trusted session boundary is configured.
+
+Provider keys are submitted through `POST /api/v1/credentials` with an explicit saved-key opt-in and revoked through `DELETE /api/v1/credentials/{id}`. The key is encrypted before storage, never returned, and the form field is cleared after saving. Task submission calls `POST /api/v1/runs` with a stable `Idempotency-Key` and request ID that are reused when unchanged content is resubmitted, so a lost response is adopted rather than duplicated. While `CONTINUUM_ENABLE_PUBLIC_ADMISSION=0` the API answers `public_admission_disabled` and the form shows that error. Deleting a run (`DELETE /api/v1/runs/{id}`) cancels it if active and makes its content inaccessible; effects already sent to GitHub are not reversed.
 
 ## Reference lock and decision ledger
 
