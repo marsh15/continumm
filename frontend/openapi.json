@@ -1675,6 +1675,23 @@
         "title": "ReviewUsage",
         "type": "object"
       },
+      "RunListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/RunSummaryResponse"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs"
+        ],
+        "title": "RunListResponse",
+        "type": "object"
+      },
       "RunSnapshotResponse": {
         "additionalProperties": false,
         "properties": {
@@ -1750,6 +1767,68 @@
         ],
         "title": "RunStatus",
         "type": "string"
+      },
+      "RunSummaryResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deadline_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deadline At"
+          },
+          "issue_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue Number"
+          },
+          "repository": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus"
+          }
+        },
+        "required": [
+          "run_id",
+          "status",
+          "created_at",
+          "deadline_at",
+          "repository",
+          "issue_number"
+        ],
+        "title": "RunSummaryResponse",
+        "type": "object"
       },
       "SavedCredentialResponse": {
         "additionalProperties": false,
@@ -2567,6 +2646,103 @@
           "repositories",
           "credentials"
         ]
+      },
+      "post": {
+        "operationId": "save_credential_api_v1_credentials_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "provider": {
+                    "enum": [
+                      "openai",
+                      "anthropic"
+                    ],
+                    "title": "Provider",
+                    "type": "string"
+                  },
+                  "saved_key_opt_in": {
+                    "const": true,
+                    "title": "Saved Key Opt In",
+                    "type": "boolean"
+                  },
+                  "secret": {
+                    "format": "password",
+                    "maxLength": 512,
+                    "minLength": 8,
+                    "title": "Secret",
+                    "type": "string",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "provider",
+                  "secret",
+                  "saved_key_opt_in"
+                ],
+                "title": "_CredentialBody",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedCredentialResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Save Credential",
+        "tags": [
+          "repositories",
+          "credentials"
+        ]
+      }
+    },
+    "/api/v1/credentials/{credential_id}": {
+      "delete": {
+        "operationId": "revoke_credential_api_v1_credentials__credential_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "credential_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Credential Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Credential",
+        "tags": [
+          "repositories",
+          "credentials"
+        ]
       }
     },
     "/api/v1/me": {
@@ -3341,6 +3517,69 @@
       }
     },
     "/api/v1/runs": {
+      "get": {
+        "operationId": "list_runs_api_v1_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Runs",
+        "tags": [
+          "runs"
+        ]
+      },
       "post": {
         "operationId": "create_run_api_v1_runs_post",
         "parameters": [
@@ -4178,7 +4417,7 @@
     },
     "/health/ready": {
       "get": {
-        "description": "Report readiness without claiming an unimplemented database check.",
+        "description": "Check connectivity through the runtime database pool.",
         "operationId": "ready_health_ready_get",
         "responses": {
           "200": {

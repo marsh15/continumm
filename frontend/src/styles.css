@@ -58,13 +58,21 @@ a:focus-visible {
   justify-content: space-between;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
+  flex-wrap: wrap;
+  gap: 4px 16px;
   padding: 0 clamp(20px, 4vw, 56px);
 }
 
 .app-navigation {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 18px;
+  gap: 4px 18px;
+}
+
+.app-navigation > a,
+.session-controls a {
+  font-size: 12px;
 }
 
 .app-navigation > a {
@@ -2150,4 +2158,60 @@ main:focus-visible {
 @media (forced-colors: active) {
   button, input, select, textarea { border-color: ButtonText; }
   :focus-visible { outline: 2px solid Highlight; }
+}
+
+.session-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.run-list-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line-strong);
+}
+
+.run-list-item time {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.task-field textarea {
+  width: 100%;
+  min-height: 120px;
+  resize: vertical;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  padding: 10px 11px;
+}
+
+.task-field textarea:focus-visible {
+  border-color: var(--blue);
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.task-field {
+  margin: 14px 0;
+}
+
+.run-delete-section {
+  margin-top: 34px;
+  border-top: 1px solid var(--line-strong);
+  padding-top: 22px;
+}
+
+.run-delete-actions {
+  display: flex;
+  gap: 12px;
 }

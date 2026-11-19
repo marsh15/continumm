@@ -155,3 +155,53 @@ describe("repository settings", () => {
     });
   });
 });
+
+describe("saved provider keys", () => {
+  it("saves a key with CSRF, clears the field, and revokes by id", async () => {
+    const user = userEvent.setup();
+    document.cookie = "csrf_token=csrf-test-token; path=/";
+    let credentials: unknown[] = [];
+    const calls: Array<{ url: string; method: string; body?: string; csrf?: string }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      calls.push({ url, method, body: init?.body as string | undefined, csrf: (init?.headers as Record<string, string> | undefined)?.["X-CSRF-Token"] });
+      if (url === "/api/v1/repositories") return json({ repositories: [] });
+      if (url === "/api/v1/credentials" && method === "POST") {
+        const created = { credential_id: "11111111-2222-3333-4444-555555555555", provider: "anthropic", scope: "saved", status: "active", created_at: "2026-11-19T10:00:00Z", expires_at: null };
+        credentials = [created];
+        return json(created);
+      }
+      if (url === "/api/v1/credentials" && method === "GET") return json({ credentials });
+      if (url.startsWith("/api/v1/credentials/") && method === "DELETE") {
+        credentials = [];
+        return new Response(null, { status: 204 });
+      }
+      return json({ code: "not_found", message: "no", retryable: false, request_id: "r" }, 404);
+    }));
+    renderPage();
+
+    await user.selectOptions(await screen.findByLabelText("Provider"), "anthropic");
+    const field = screen.getByLabelText("API key");
+    await user.type(field, "sk-ant-synthetic-secret");
+    await user.click(screen.getByRole("button", { name: "Save key" }));
+
+    await screen.findByRole("button", { name: "Revoke" });
+    const save = calls.find((call) => call.method === "POST" && call.url === "/api/v1/credentials");
+    expect(save?.csrf).toBe("csrf-test-token");
+    expect(JSON.parse(save?.body ?? "{}")).toEqual({ provider: "anthropic", secret: "sk-ant-synthetic-secret", saved_key_opt_in: true });
+    expect(screen.getByLabelText("API key")).toHaveValue("");
+    expect(document.body.textContent).not.toContain("sk-ant-synthetic-secret");
+
+    await user.click(screen.getByRole("button", { name: "Revoke" }));
+    await screen.findByText("No saved keys yet.");
+    expect(calls.some((call) => call.method === "DELETE" && call.url.endsWith("11111111-2222-3333-4444-555555555555"))).toBe(true);
+  });
+
+  it("links sign-in to the API login route when unauthenticated", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ code: "authentication_required", message: "Sign in", retryable: false, request_id: "r" }, 401)));
+    renderPage();
+    const link = await screen.findByRole("link", { name: "Sign in with GitHub" });
+    expect(link).toHaveAttribute("href", "/api/v1/auth/github/start");
+  });
+});

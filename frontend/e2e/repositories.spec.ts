@@ -64,9 +64,9 @@ test("sign-in state and repository settings remain usable on a narrow viewport",
   });
 
   await page.goto("/settings/repositories");
-  await expect(page.getByRole("link", { name: "Sign in with GitHub" })).toHaveAttribute("href", "/auth/github/start");
+  await expect(page.getByRole("main").getByRole("link", { name: "Sign in with GitHub" })).toHaveAttribute("href", "/api/v1/auth/github/start");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(overflow).toBe(false);
-  await page.getByRole("link", { name: "Sign in with GitHub" }).focus();
-  await expect(page.getByRole("link", { name: "Sign in with GitHub" })).toBeFocused();
+  await page.getByRole("main").getByRole("link", { name: "Sign in with GitHub" }).focus();
+  await expect(page.getByRole("main").getByRole("link", { name: "Sign in with GitHub" })).toBeFocused();
 });

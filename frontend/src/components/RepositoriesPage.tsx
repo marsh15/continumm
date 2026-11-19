@@ -5,7 +5,10 @@ import {
   checkRepositoryEligibility,
   getRepositories,
   getRepositoryCredentials,
+  githubSignInPath,
   registerRepository,
+  revokeCredential,
+  saveCredential,
   updateRepositoryDefaults,
   type RepositoryCredential,
   type RepositoryProfileId,
@@ -44,7 +47,7 @@ function SignInNotice() {
     <section className="repository-signin" aria-labelledby="repository-signin-title">
       <h2 id="repository-signin-title">Sign in with GitHub to manage repositories</h2>
       <p>Repository settings belong to your connected GitHub account.</p>
-      <a className="text-button" href="/auth/github/start">Sign in with GitHub</a>
+      <a className="text-button" href={githubSignInPath}>Sign in with GitHub</a>
     </section>
   );
 }
@@ -242,6 +245,97 @@ function RepositoryCard({
   );
 }
 
+function CredentialsSection({ credentials }: { credentials: RepositoryCredential[] }) {
+  const queryClient = useQueryClient();
+  const [provider, setProvider] = useState<RepositoryProvider>("openai");
+  const [secret, setSecret] = useState("");
+  const [formError, setFormError] = useState("");
+  const [notice, setNotice] = useState("");
+  const secretRef = useRef<HTMLInputElement>(null);
+  const saveMutation = useMutation({
+    mutationFn: () => saveCredential({ provider, secret }),
+    onSuccess: async () => {
+      setSecret("");
+      setNotice("Key saved. It is encrypted and cannot be shown again.");
+      await queryClient.invalidateQueries({ queryKey: credentialsKey });
+    },
+  });
+  const revokeMutation = useMutation({
+    mutationFn: (credentialId: string) => revokeCredential(credentialId),
+    onSuccess: async () => {
+      setNotice("Key revoked.");
+      await queryClient.invalidateQueries({ queryKey: credentialsKey });
+    },
+  });
+
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (secret.trim().length < 8) {
+      setFormError("Enter the provider API key.");
+      secretRef.current?.focus();
+      return;
+    }
+    setFormError("");
+    setNotice("");
+    saveMutation.mutate();
+  }
+
+  return (
+    <section className="repository-register-section" aria-labelledby="credentials-title">
+      <div className="repository-section-heading">
+        <div><p className="eyebrow">Provider keys</p><h2 id="credentials-title">Saved API keys</h2></div>
+      </div>
+      <p className="repository-section-copy">Your key is encrypted before storage, is never shown again, and is used only for your own runs. Revoke it at any time.</p>
+      <form className="repository-register-form" onSubmit={submit} noValidate>
+        <div className="repository-form-grid">
+          <div className="field-group">
+            <label htmlFor="credential-provider">Provider</label>
+            <select id="credential-provider" value={provider} onChange={(event) => setProvider(event.target.value as RepositoryProvider)} disabled={saveMutation.isPending}>
+              <option value="openai">OpenAI</option>
+              <option value="anthropic">Anthropic</option>
+            </select>
+          </div>
+          <div className="field-group">
+            <label htmlFor="credential-secret">API key</label>
+            <input
+              ref={secretRef}
+              id="credential-secret"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={secret}
+              aria-invalid={formError ? "true" : undefined}
+              aria-describedby={formError ? "credential-secret-error" : undefined}
+              onChange={(event) => setSecret(event.target.value)}
+              disabled={saveMutation.isPending}
+            />
+            {formError ? <span className="field-error" id="credential-secret-error" role="alert">{formError}</span> : null}
+          </div>
+        </div>
+        <button className="text-button repository-primary-action" type="submit" disabled={saveMutation.isPending}>
+          {saveMutation.isPending ? "Saving key…" : "Save key"}
+        </button>
+      </form>
+      {saveMutation.isError ? <ErrorDisplay error={saveMutation.error} title="Could not save key" /> : null}
+      {revokeMutation.isError ? <ErrorDisplay error={revokeMutation.error} title="Could not revoke key" /> : null}
+      {notice ? <p className="repository-notice" role="status">{notice}</p> : null}
+      {credentials.length > 0 ? (
+        <ul className="repository-list" aria-label="Saved API keys">
+          {credentials.map((credential) => (
+            <li key={credential.credential_id} className="run-list-item">
+              <span>{credential.provider === "openai" ? "OpenAI" : "Anthropic"} · <code>{credential.credential_id.slice(0, 8)}…</code></span>
+              <time dateTime={credential.created_at}>added {formatDate(credential.created_at, { dateStyle: "medium" })}</time>
+              <button className="text-button" type="button" onClick={() => revokeMutation.mutate(credential.credential_id)} disabled={revokeMutation.isPending}>
+                Revoke
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="repository-message">No saved keys yet.</p>}
+    </section>
+  );
+}
+
 export function RepositoriesPage() {
   const queryClient = useQueryClient();
   const repositoriesQuery = useQuery({
@@ -309,6 +403,7 @@ export function RepositoriesPage() {
       {queryUnauthenticated ? <SignInNotice /> : null}
       {!queryUnauthenticated ? (
         <>
+          <CredentialsSection credentials={credentials} />
           <section className="repository-register-section" aria-labelledby="register-repository-title">
             <div className="repository-section-heading">
               <div><p className="eyebrow">GitHub</p><h2 id="register-repository-title">Register a repository</h2></div>

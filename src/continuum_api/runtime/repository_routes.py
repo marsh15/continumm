@@ -14,12 +14,12 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from sqlalchemy import Engine, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import SQLAlchemyError
 
-from continuum_api.credentials import CredentialScope
+from continuum_api.credentials import CredentialError, CredentialProvider, CredentialScope
 from continuum_api.repositories.preflight import (
     BUILD_PROFILES,
     EligibilityReceipt,
@@ -55,6 +55,12 @@ class _PatchBody(_StrictModel):
     profile_id: Annotated[str, Field(min_length=1, max_length=32)] | None = None
     provider: Literal["openai", "anthropic"] | None = None
     credential_id: UUID | None = None
+
+
+class _CredentialBody(_StrictModel):
+    provider: Literal["openai", "anthropic"]
+    secret: Annotated[SecretStr, Field(min_length=8, max_length=512)]
+    saved_key_opt_in: Literal[True]
 
 
 class _CheckBody(_StrictModel):
@@ -182,6 +188,24 @@ class RepositoryOnboardingService:
             for item in self._credentials.list_metadata()
             if item.scope is CredentialScope.SAVED and item.status == "active"
         ]
+
+    def save_credential(self, provider: str, secret: SecretStr) -> dict[str, Any]:
+        try:
+            item = self._credentials.save(
+                CredentialProvider(provider),
+                secret,
+                scope=CredentialScope.SAVED,
+                saved_key_opt_in=True,
+            )
+        except CredentialError as error:
+            raise HTTPException(_credential_status(error.code), error.code) from None
+        return _credential_response(item)
+
+    def revoke_credential(self, credential_id: UUID) -> None:
+        try:
+            self._credentials.revoke(credential_id)
+        except CredentialError as error:
+            raise HTTPException(_credential_status(error.code), error.code) from None
 
     async def register(
         self,
@@ -697,7 +721,55 @@ def create_repository_router(
         response.headers["Cache-Control"] = "private, no-store"
         return {"credentials": service_factory(request, principal).list_credentials()}
 
+    @router.post(
+        "/credentials",
+        response_model=SavedCredentialResponse,
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {"application/json": {"schema": _CredentialBody.model_json_schema()}},
+            }
+        },
+    )
+    async def save_credential(
+        request: Request,
+        response: Response,
+        principal: Principal = Depends(authenticated_principal),  # noqa: B008
+    ) -> dict[str, Any]:
+        await require_csrf(request)
+        body = await _bounded_model(request, _CredentialBody)
+        assert isinstance(body, _CredentialBody)
+        result = await asyncio.to_thread(
+            service_factory(request, principal).save_credential, body.provider, body.secret
+        )
+        response.headers["Cache-Control"] = "private, no-store"
+        return result
+
+    @router.delete("/credentials/{credential_id}", status_code=204)
+    async def revoke_credential(
+        credential_id: UUID,
+        request: Request,
+        principal: Principal = Depends(authenticated_principal),  # noqa: B008
+    ) -> Response:
+        await require_csrf(request)
+        await asyncio.to_thread(
+            service_factory(request, principal).revoke_credential, credential_id
+        )
+        return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
+
     return router
+
+
+def _credential_status(code: str) -> int:
+    if code == "credential_not_found":
+        return 404
+    if code == "credential_count_limit":
+        return 409
+    if code in {"credential_storage_unavailable", "credential_encryption_unconfigured"}:
+        return 503
+    if code == "credential_account_unavailable":
+        return 403
+    return 422
 
 
 def _registration_response(row: dict[str, Any]) -> dict[str, Any]:

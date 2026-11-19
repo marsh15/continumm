@@ -66,6 +66,23 @@ class RunSnapshotResponse(BaseModel):
     content_expires_at: datetime | None = None
 
 
+class RunSummaryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: UUID
+    status: RunStatus
+    created_at: datetime
+    deadline_at: datetime | None
+    repository: str | None
+    issue_number: int | None
+
+
+class RunListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    runs: list[RunSummaryResponse]
+
+
 class EventData(BaseModel):
     """Only metadata the timeline is allowed to expose from stored event JSON."""
 
@@ -168,6 +185,25 @@ def run_snapshot_response(run: RunRecord) -> RunSnapshotResponse:
         deadline_at=run.deadline_at,
         content_expires_at=run.content_expires_at,
         event_watermark=str(run.event_watermark),
+    )
+
+
+def read_run_list(engine: Engine, principal: Principal, *, limit: int) -> RunListResponse:
+    with engine.connect() as connection:
+        with connection.begin():
+            items = RuntimeRepository(connection, principal).list_runs(limit=limit)
+    return RunListResponse(
+        runs=[
+            RunSummaryResponse(
+                run_id=run.run_id,
+                status=run.status,
+                created_at=run.created_at,
+                deadline_at=run.deadline_at,
+                repository=repository,
+                issue_number=run.issue_number,
+            )
+            for run, repository in items
+        ]
     )
 
 

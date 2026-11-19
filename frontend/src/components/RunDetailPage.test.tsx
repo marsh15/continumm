@@ -166,6 +166,7 @@ describe("run detail", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = new URL(String(input), window.location.origin);
+      if (url.pathname === "/api/v1/auth/session") return apiError("authentication_required", "Sign in.", 401);
         if (url.pathname.endsWith("/events")) return jsonResponse(page(RUN_ONE));
         if (url.pathname.includes("/external-effects")) return jsonResponse(emptyEffects(RUN_ONE));
         return jsonResponse(snapshot(RUN_ONE));
@@ -188,6 +189,7 @@ describe("run detail", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = new URL(String(input), window.location.origin);
+      if (url.pathname === "/api/v1/auth/session") return apiError("authentication_required", "Sign in.", 401);
         if (url.pathname.endsWith("/events")) return jsonResponse(page(RUN_ONE));
         if (url.pathname.includes("/external-effects")) return jsonResponse(emptyEffects(RUN_ONE));
         snapshotRequests += 1;
@@ -210,6 +212,7 @@ describe("run detail", () => {
     let watermark = "9007199254740992";
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), window.location.origin);
+      if (url.pathname === "/api/v1/auth/session") return apiError("authentication_required", "Sign in.", 401);
       if (url.pathname.endsWith("/events")) return jsonResponse(page(RUN_ONE, [], watermark));
       if (url.pathname.includes("/external-effects")) return jsonResponse(emptyEffects(RUN_ONE));
       return jsonResponse(snapshot(RUN_ONE, watermark));
@@ -248,6 +251,7 @@ describe("run detail", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = new URL(String(input), window.location.origin);
+      if (url.pathname === "/api/v1/auth/session") return apiError("authentication_required", "Sign in.", 401);
         if (url.pathname.endsWith("/events")) {
           eventPageRequests += 1;
           return jsonResponse(page(RUN_ONE, [], watermark));
@@ -286,6 +290,7 @@ describe("run detail", () => {
     let snapshotRequests = 0;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), window.location.origin);
+      if (url.pathname === "/api/v1/auth/session") return apiError("authentication_required", "Sign in.", 401);
       if (url.pathname.endsWith("/events")) {
         eventPageRequests += 1;
         return jsonResponse({
@@ -309,6 +314,7 @@ describe("run detail", () => {
   it("caps network retries and waits for a manual retry after refreshing the run", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), window.location.origin);
+      if (url.pathname === "/api/v1/auth/session") return apiError("authentication_required", "Sign in.", 401);
       if (url.pathname.endsWith("/events")) return jsonResponse(page(RUN_ONE));
       if (url.pathname.includes("/external-effects")) return jsonResponse(emptyEffects(RUN_ONE));
       return jsonResponse(snapshot(RUN_ONE));
@@ -333,6 +339,7 @@ describe("run detail", () => {
     let snapshotRequests = 0;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), window.location.origin);
+      if (url.pathname === "/api/v1/auth/session") return apiError("authentication_required", "Sign in.", 401);
       if (url.pathname.endsWith("/events")) return jsonResponse(page(RUN_ONE));
       if (url.pathname.includes("/external-effects")) return jsonResponse(emptyEffects(RUN_ONE));
       snapshotRequests += 1;
@@ -364,6 +371,7 @@ describe("run detail", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = new URL(String(input), window.location.origin);
+      if (url.pathname === "/api/v1/auth/session") return apiError("authentication_required", "Sign in.", 401);
         if (url.pathname.endsWith("/events")) return jsonResponse(page(RUN_ONE));
         if (url.pathname.includes("/external-effects")) return jsonResponse(emptyEffects(RUN_ONE));
         snapshotRequests += 1;
@@ -390,6 +398,7 @@ describe("run detail", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = new URL(String(input), window.location.origin);
+      if (url.pathname === "/api/v1/auth/session") return apiError("authentication_required", "Sign in.", 401);
         const runId = url.pathname.split("/")[4] ?? RUN_ONE;
         if (url.pathname.endsWith("/events")) return jsonResponse(page(runId));
         if (url.pathname.includes("/external-effects")) return jsonResponse(emptyEffects(runId));
@@ -421,6 +430,7 @@ describe("run detail", () => {
     document.cookie = "csrf_token=run-effect-csrf; path=/";
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), window.location.origin);
+      if (url.pathname === "/api/v1/auth/session") return apiError("authentication_required", "Sign in.", 401);
       if (url.pathname.endsWith("/events")) return jsonResponse(page(RUN_ONE));
       if (url.pathname.endsWith("/external-effects")) {
         return jsonResponse({
@@ -483,5 +493,36 @@ describe("run detail", () => {
     expect(screen.queryByRole("button", { name: /retry.*external/i })).not.toBeInTheDocument();
 
     document.cookie = "csrf_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+  });
+  it("deletes the run only after confirmation and returns to the task list", async () => {
+    stubEventSource();
+    document.cookie = "csrf_token=csrf-test-token; path=/";
+    const deletes: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), window.location.origin);
+        if (url.pathname === "/api/v1/auth/session") return apiError("authentication_required", "Sign in.", 401);
+        if (init?.method === "DELETE") {
+          deletes.push(url.pathname);
+          return jsonResponse({ accepted: true, cleanup_pending: 0, scope: "run", state: "deleted", subject_id: RUN_ONE }, 202);
+        }
+        if (url.pathname === "/api/v1/runs") return jsonResponse({ runs: [] });
+        if (url.pathname.endsWith("/events")) return jsonResponse(page(RUN_ONE));
+        if (url.pathname.includes("/external-effects")) return jsonResponse(emptyEffects(RUN_ONE));
+        if (url.pathname.startsWith("/api/v1/repositories") || url.pathname.startsWith("/api/v1/credentials")) {
+          return jsonResponse({ repositories: [], credentials: [] });
+        }
+        return jsonResponse(snapshot(RUN_ONE));
+      }),
+    );
+    renderRun();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Delete run" }));
+    expect(deletes).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
+    expect(await screen.findByRole("heading", { name: "Tasks" })).toBeInTheDocument();
+    expect(deletes).toEqual([`/api/v1/runs/${RUN_ONE}`]);
+    document.cookie = "csrf_token=; Max-Age=0; path=/";
   });
 });

@@ -12,7 +12,7 @@ test("navigation moves focus and distinguishes inaccessible content", async ({ p
   await page.getByRole("link", { name: "Repositories", exact: true }).click();
   await expect(page.getByRole("main")).toBeFocused();
   await expect(page).toHaveTitle("Repositories · Continumm");
-  await expect(page.getByRole("link", { name: /Sign in/ })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: /Sign in/ })).toBeVisible();
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

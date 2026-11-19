@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import {
+  deleteRun,
   getRunEventPage,
   getRunExternalEffects,
   getRunSnapshot,
@@ -192,20 +193,20 @@ function ExternalEffectsSection({ runId }: { runId: string }) {
   );
 }
 
-function humanize(value: string): string {
+export function humanize(value: string): string {
   return value
     .replace(/[._]+/g, " ")
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-function formatTimestamp(value: string): string {
+export function formatTimestamp(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.valueOf())
     ? value
     : new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
-function statusTone(status: RunSnapshot["status"]): string {
+export function statusTone(status: RunSnapshot["status"]): string {
   if (status === "succeeded") return "positive";
   if (status === "failed" || status === "cancelled" || status === "expired" || status === "needs_attention") {
     return "negative";
@@ -298,6 +299,42 @@ function StreamStatus({
         </button>
       ) : null}
     </div>
+  );
+}
+
+function DeleteRunSection({ runId }: { runId: string }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
+  const mutation = useMutation({
+    mutationFn: () => deleteRun(runId),
+    onSuccess: async () => {
+      queryClient.removeQueries({ queryKey: ["run", runId] });
+      await queryClient.invalidateQueries({ queryKey: ["runs"] });
+      navigate("/runs");
+    },
+  });
+  return (
+    <section className="run-delete-section" aria-labelledby="run-delete-heading">
+      <h2 id="run-delete-heading">Delete this run</h2>
+      <p className="timeline-message">
+        Deleting stops the run if it is still active and makes its task content inaccessible immediately.
+        Effects already sent to GitHub are not reversed.
+      </p>
+      {confirming ? (
+        <div className="run-delete-actions">
+          <button className="text-button" type="button" onClick={() => mutation.mutate()} disabled={mutation.isPending}>
+            {mutation.isPending ? "Deleting…" : "Confirm delete"}
+          </button>
+          <button className="text-button" type="button" onClick={() => setConfirming(false)} disabled={mutation.isPending}>
+            Keep run
+          </button>
+        </div>
+      ) : (
+        <button className="text-button" type="button" onClick={() => setConfirming(true)}>Delete run</button>
+      )}
+      {mutation.isError ? <ErrorDisplay error={mutation.error} title="Could not delete run" /> : null}
+    </section>
   );
 }
 
@@ -448,6 +485,8 @@ function RunDetailForRun({ runId }: { runId: string }) {
       </section>
 
       <ExternalEffectsSection runId={runId} />
+
+      <DeleteRunSection runId={runId} />
 
       <section className="timeline-section" aria-labelledby="event-history-heading">
         <div className="run-section-heading timeline-section-heading">

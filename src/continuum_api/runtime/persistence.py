@@ -196,6 +196,58 @@ class RuntimeRepository:
             event_watermark=row["event_watermark"],
         )
 
+    def list_runs(self, *, limit: int) -> list[tuple[RunRecord, str | None]]:
+        """Return the account's visible runs, newest first, with repository names."""
+        rows = (
+            self._connection.execute(
+                text(
+                    """
+                SELECT run.run_id, run.owner_id, run.github_repository_id, run.issue_number,
+                       run.status, run.revision, run.created_at, run.deadline_at,
+                       (to_jsonb(run)->>'content_expires_at')::timestamptz AS content_expires_at,
+                       0 AS event_watermark,
+                       (SELECT registration.repository_owner || '/' || registration.repository_name
+                        FROM runtime_private.repository_registrations AS registration
+                        WHERE registration.owner_id = run.owner_id
+                          AND registration.github_repository_id = run.github_repository_id
+                        LIMIT 1) AS repository_full_name
+                FROM runtime_private.runs AS run
+                WHERE run.owner_id = :owner_id
+                  AND EXISTS (SELECT 1 FROM runtime_private.users AS account
+                              WHERE account.user_id=run.owner_id AND account.status='active')
+                  AND (to_jsonb(run)->>'content_deleted_at') IS NULL
+                  AND COALESCE(
+                    (to_jsonb(run)->>'content_expires_at')::timestamptz,
+                    'infinity'::timestamptz
+                  ) > clock_timestamp()
+                ORDER BY run.created_at DESC, run.run_id
+                LIMIT :limit
+                """
+                ),
+                {"owner_id": self._principal.account_id, "limit": limit},
+            )
+            .mappings()
+            .all()
+        )
+        return [
+            (
+                RunRecord(
+                    run_id=row["run_id"],
+                    owner_id=row["owner_id"],
+                    github_repository_id=row["github_repository_id"],
+                    issue_number=row["issue_number"],
+                    status=RunStatus(row["status"]),
+                    revision=row["revision"],
+                    created_at=row["created_at"],
+                    deadline_at=row["deadline_at"],
+                    content_expires_at=row["content_expires_at"],
+                    event_watermark=0,
+                ),
+                row["repository_full_name"],
+            )
+            for row in rows
+        ]
+
     def create_step(
         self,
         run_id: UUID,

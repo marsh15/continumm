@@ -24,11 +24,13 @@ from continuum_api.runtime.run_queries import (
     EventStreamErrorPayload,
     HistoryResetPayload,
     RunEventPage,
+    RunListResponse,
     RunSnapshotResponse,
     event_page_response,
     parse_event_cursor,
     read_event_page,
     read_run,
+    read_run_list,
     run_snapshot_response,
 )
 from continuum_api.settings import get_settings
@@ -101,6 +103,23 @@ def create_run_router(principal_resolver: PrincipalResolver | None) -> APIRouter
         if not isinstance(principal, Principal) or not isinstance(principal.account_id, UUID):
             raise HTTPException(status_code=401, detail="authentication_required")
         return principal
+
+    @router.get(
+        "",
+        response_model=RunListResponse,
+        responses={401: {"model": ErrorResponse}, 503: {"model": ErrorResponse}},
+    )
+    def list_runs(
+        response: Response,
+        principal: Principal = Depends(authenticated_principal),  # noqa: B008
+        engine: Engine = Depends(get_runtime_engine),  # noqa: B008
+        limit: Annotated[int, Query(ge=1, le=_MAX_PAGE_SIZE)] = _DEFAULT_PAGE_SIZE,
+    ) -> RunListResponse:
+        response.headers["Cache-Control"] = "private, no-store"
+        try:
+            return read_run_list(engine, principal, limit=limit)
+        except Exception:
+            raise HTTPException(status_code=503, detail="runtime_database_unavailable") from None
 
     @router.get(
         "/{run_id}",

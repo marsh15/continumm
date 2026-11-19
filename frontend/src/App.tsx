@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, Route, Routes, useLocation } from "react-router";
 import { useEffect, useRef } from "react";
-import { getLiveness, getReadiness } from "./api/client";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { getLiveness, getReadiness, getSession, githubSignInPath, logout } from "./api/client";
+import { RunsPage } from "./components/RunsPage";
 import { RunDetailPage } from "./components/RunDetailPage";
 import { ReviewPage } from "./components/ReviewPage";
 import { ServiceCheck } from "./components/ServiceCheck";
@@ -55,6 +57,30 @@ function FoundationPage() {
   );
 }
 
+function SessionControls() {
+  const queryClient = useQueryClient();
+  const session = useQuery({ queryKey: ["session"], queryFn: ({ signal }) => getSession(signal), retry: false, staleTime: 60_000 });
+  const signOut = useMutation({
+    mutationFn: logout,
+    onSuccess: () => {
+      queryClient.clear();
+      window.location.assign("/");
+    },
+  });
+  if (session.data) {
+    return (
+      <span className="session-controls">
+        <span>Signed in as <strong>{session.data.login}</strong></span>
+        <button className="text-button" type="button" onClick={() => signOut.mutate()} disabled={signOut.isPending}>
+          {signOut.isPending ? "Signing out…" : "Sign out"}
+        </button>
+      </span>
+    );
+  }
+  if (session.isError) return <a href={githubSignInPath}>Sign in with GitHub</a>;
+  return null;
+}
+
 function UnknownPage() {
   return (
     <main id="main-content" tabIndex={-1} className="page-shell not-found">
@@ -73,6 +99,7 @@ export function App() {
   useEffect(() => {
     const title = pathname.endsWith("/review") ? "Candidate review"
       : pathname.startsWith("/runs/") ? "Run"
+      : pathname === "/runs" ? "Tasks"
       : pathname === "/settings/repositories" ? "Repositories"
       : pathname === "/operations" ? "Operations"
       : pathname === "/" ? "Service status" : "Page not found";
@@ -90,14 +117,17 @@ export function App() {
           Continumm
         </Link>
         <nav className="app-navigation" aria-label="Main navigation">
+          <Link to="/runs">Tasks</Link>
           <Link to="/settings/repositories">Repositories</Link>
-          <span className="not-launched">Foundation · Not launched</span>
+          <SessionControls />
+          <span className="not-launched">Not launched</span>
         </nav>
       </header>
       <Routes>
         <Route path="/" element={<FoundationPage />} />
         <Route path="/settings/repositories" element={<RepositoriesPage />} />
         <Route path="/operations" element={<OperatorPage />} />
+        <Route path="/runs" element={<RunsPage />} />
         <Route path="/runs/:runId" element={<RunDetailPage />} />
         <Route path="/runs/:runId/review" element={<ReviewPage />} />
         <Route path="*" element={<UnknownPage />} />

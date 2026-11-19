@@ -1098,3 +1098,17 @@ the suite. A transient Docker Hub 502 required a build retry.
   download stall. Hosted delivery remains unproved and both execution/admission
   flags remain disabled. See the [dated verification report](../docs/evidence/status-comment-drain-20261023.md)
   and [status-drain operator guide](../docs/status-comment-drain.md).
+
+## 19 November 2026 — console journey gaps closed locally
+
+- Readiness now checks runtime database connectivity (`/health/ready`) instead of always answering 503.
+- Fixed the broken sign-in link (`/auth/github/start` 404; the route is `/api/v1/auth/github/start`).
+- Added saved provider key creation and revocation (`POST /api/v1/credentials`, `DELETE /api/v1/credentials/{id}`) with
+  explicit opt-in, CSRF, strict bounded JSON and no secret in any response. The service layer was already tested;
+  this adds the HTTP boundary and a Repositories-page form.
+- Added an owner-scoped `GET /api/v1/runs` list, a Tasks page (`/runs`) that submits tasks with reusable idempotency
+  identities, header session controls (login/sign-out) and a confirmed run delete on the run page.
+- Verification: new unit tests for the credential and run-list routes; a PostgreSQL 17 integration test proves the
+  credential API and run list are owner-scoped; new console tests cover keys, tasks, session and delete.
+- Not changed: no hosted, provider, sandbox or GitHub operation ran. Admission and the wake worker remain disabled by
+  default, so task submission answers `public_admission_disabled` until qualification passes.

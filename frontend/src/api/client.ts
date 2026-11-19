@@ -37,6 +37,11 @@ export type RepositoryCredentialListResponse = Omit<components["schemas"]["Crede
   credentials: RepositoryCredential[];
 };
 export type EligibilityCheckResponse = components["schemas"]["EligibilityCheckResponse"];
+export type SessionInfo = components["schemas"]["SessionResponse"];
+export type RunListResponse = components["schemas"]["RunListResponse"];
+export type RunSummary = RunListResponse["runs"][number];
+export type AdmissionResult = components["schemas"]["AdmissionResponse"];
+export type DeletionReceipt = components["schemas"]["DeletionResponse"];
 
 export const RUN_EVENT_PAGE_SIZE = 50;
 
@@ -262,6 +267,114 @@ export function checkRepositoryEligibility(id: number, commit_sha: string): Prom
     method: "POST",
     headers: { "Content-Type": "application/json", ...csrfHeaders() },
     body: JSON.stringify({ commit_sha }),
+  });
+}
+
+function isIsoDate(value: unknown): value is string {
+  return typeof value === "string" && !Number.isNaN(Date.parse(value));
+}
+
+function isSessionInfo(value: unknown): value is SessionInfo {
+  return isRecord(value) && typeof value.user_id === "string" && typeof value.github_user_id === "number" &&
+    typeof value.login === "string" && isIsoDate(value.expires_at);
+}
+
+function isRunSummary(value: unknown): value is RunSummary {
+  return isRecord(value) && typeof value.run_id === "string" &&
+    runStatuses.some((status) => status === value.status) && isIsoDate(value.created_at) &&
+    (value.deadline_at === null || isIsoDate(value.deadline_at)) &&
+    (value.repository === null || typeof value.repository === "string") &&
+    (value.issue_number === null || typeof value.issue_number === "number");
+}
+
+function isRunListResponse(value: unknown): value is RunListResponse {
+  return isRecord(value) && Array.isArray(value.runs) && value.runs.every(isRunSummary);
+}
+
+function isAdmissionResult(value: unknown): value is AdmissionResult {
+  return isRecord(value) && typeof value.run_id === "string" &&
+    runStatuses.some((status) => status === value.status) && typeof value.replayed === "boolean" &&
+    isIsoDate(value.created_at) && isIsoDate(value.deadline_at);
+}
+
+function isDeletionReceipt(value: unknown): value is DeletionReceipt {
+  return isRecord(value) && typeof value.accepted === "boolean" && typeof value.scope === "string" &&
+    typeof value.state === "string" && typeof value.subject_id === "string";
+}
+
+async function requestNoContent(path: string, init: Pick<RequestInit, "method" | "headers">): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(path, { ...init, credentials: "same-origin" });
+  } catch {
+    throw new ApiError(0, {
+      code: "network_error",
+      message: "Could not reach the service API. Check the connection and try again.",
+      retryable: true,
+      request_id: "unavailable",
+    });
+  }
+  if (response.ok) return;
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = undefined;
+  }
+  throw new ApiError(response.status, isErrorBody(payload) ? payload : {
+    code: "invalid_error_response",
+    message: "The service returned an unreadable error response.",
+    retryable: response.status >= 500,
+    request_id: response.headers.get("X-Request-ID") ?? "unavailable",
+  });
+}
+
+export const githubSignInPath = "/api/v1/auth/github/start";
+
+export function getSession(signal?: AbortSignal): Promise<SessionInfo> {
+  return requestJson("/api/v1/auth/session", isSessionInfo, signal);
+}
+
+export function logout(): Promise<void> {
+  return requestNoContent("/api/v1/auth/logout", { method: "POST", headers: csrfHeaders() });
+}
+
+export function getRuns(signal?: AbortSignal): Promise<RunListResponse> {
+  return requestJson("/api/v1/runs", isRunListResponse, signal);
+}
+
+export function saveCredential(input: { provider: RepositoryProvider; secret: string }): Promise<RepositoryCredential> {
+  return requestJson("/api/v1/credentials", isRepositoryCredential, undefined, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...csrfHeaders() },
+    body: JSON.stringify({ ...input, saved_key_opt_in: true }),
+  });
+}
+
+export function revokeCredential(credentialId: string): Promise<void> {
+  return requestNoContent(`/api/v1/credentials/${encodeURIComponent(credentialId)}`, {
+    method: "DELETE",
+    headers: csrfHeaders(),
+  });
+}
+
+export function submitRun(input: {
+  registration_id: number;
+  request_id: string;
+  task: string;
+  credential_id?: string;
+}, idempotencyKey: string): Promise<AdmissionResult> {
+  return requestJson("/api/v1/runs", isAdmissionResult, undefined, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey, ...csrfHeaders() },
+    body: JSON.stringify({ source: { kind: "free_text", ...input } }),
+  });
+}
+
+export function deleteRun(runId: string): Promise<DeletionReceipt> {
+  return requestJson(`/api/v1/runs/${encodeURIComponent(runId)}`, isDeletionReceipt, undefined, {
+    method: "DELETE",
+    headers: csrfHeaders(),
   });
 }
 

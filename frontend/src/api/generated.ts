@@ -99,8 +99,26 @@ export interface paths {
         /** List Credentials */
         get: operations["list_credentials_api_v1_credentials_get"];
         put?: never;
-        post?: never;
+        /** Save Credential */
+        post: operations["save_credential_api_v1_credentials_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/credentials/{credential_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke Credential */
+        delete: operations["revoke_credential_api_v1_credentials__credential_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -284,7 +302,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List Runs */
+        get: operations["list_runs_api_v1_runs_get"];
         put?: never;
         /** Create Run */
         post: operations["create_run_api_v1_runs_post"];
@@ -409,7 +428,7 @@ export interface paths {
         };
         /**
          * Ready
-         * @description Report readiness without claiming an unimplemented database check.
+         * @description Check connectivity through the runtime database pool.
          */
         get: operations["ready_health_ready_get"];
         put?: never;
@@ -999,6 +1018,11 @@ export interface components {
             /** Used */
             used: number;
         };
+        /** RunListResponse */
+        RunListResponse: {
+            /** Runs */
+            runs: components["schemas"]["RunSummaryResponse"][];
+        };
         /** RunSnapshotResponse */
         RunSnapshotResponse: {
             /** Content Expires At */
@@ -1026,6 +1050,26 @@ export interface components {
          * @enum {string}
          */
         RunStatus: "queued" | "running" | "waiting_approval" | "waiting_credentials" | "waiting_capacity" | "needs_attention" | "succeeded" | "failed" | "cancelled" | "expired";
+        /** RunSummaryResponse */
+        RunSummaryResponse: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Deadline At */
+            deadline_at: string | null;
+            /** Issue Number */
+            issue_number: number | null;
+            /** Repository */
+            repository: string | null;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            status: components["schemas"]["RunStatus"];
+        };
         /** SavedCredentialResponse */
         SavedCredentialResponse: {
             /**
@@ -1610,6 +1654,75 @@ export interface operations {
             };
         };
     };
+    save_credential_api_v1_credentials_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Provider
+                     * @enum {string}
+                     */
+                    provider: "openai" | "anthropic";
+                    /**
+                     * Saved Key Opt In
+                     * @constant
+                     */
+                    saved_key_opt_in: true;
+                    /**
+                     * Secret
+                     * Format: password
+                     */
+                    secret: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedCredentialResponse"];
+                };
+            };
+        };
+    };
+    revoke_credential_api_v1_credentials__credential_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_account_api_v1_me_delete: {
         parameters: {
             query?: never;
@@ -2132,6 +2245,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_runs_api_v1_runs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

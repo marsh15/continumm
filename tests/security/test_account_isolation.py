@@ -493,3 +493,64 @@ def test_repository_http_routes_enforce_csrf_and_bounded_strict_json() -> None:
             headers={"origin": "https://app.example", "x-csrf-token": "csrf"},
         )
         assert invalid.status_code == 422
+
+
+def test_saved_credential_api_and_run_list_are_owner_scoped() -> None:
+    with _database() as (admin, runtime):
+        owner, other = _seed_users(admin)
+        with admin.begin() as connection:
+            for principal, repository_id in ((owner, 91_001), (other, 91_002)):
+                connection.execute(
+                    text(
+                        "INSERT INTO runtime_private.runs (run_id, owner_id, github_repository_id, "
+                        "issue_number, status) VALUES (:run, :owner, :repo, 7, 'queued')"
+                    ),
+                    {"run": uuid4(), "owner": principal.account_id, "repo": repository_id},
+                )
+        service, _auth, _preflight = _service(runtime, owner)
+        asyncio.run(
+            service.register(
+                repository_id=91_001, profile_id="python-pytest", provider=None, credential_id=None
+            )
+        )
+        application = create_app(
+            principal_resolver=lambda _request: owner,
+            repository_onboarding_service_factory=lambda _request, _principal: service,
+            csrf_guard=lambda _request: True,
+            runtime_engine=runtime,
+        )
+        headers = {"origin": "https://app.example", "x-csrf-token": "csrf"}
+        with TestClient(application) as client:
+            created = client.post(
+                "/api/v1/credentials",
+                json={
+                    "provider": "anthropic",
+                    "secret": "synthetic-anthropic-key-123",
+                    "saved_key_opt_in": True,
+                },
+                headers=headers,
+            )
+            assert created.status_code == 200
+            credential_id = created.json()["credential_id"]
+            assert "synthetic-anthropic-key-123" not in created.text
+            listed = client.get("/api/v1/credentials").json()["credentials"]
+            assert [item["credential_id"] for item in listed] == [credential_id]
+            assert (
+                client.delete(f"/api/v1/credentials/{credential_id}", headers=headers).status_code
+                == 204
+            )
+            assert client.get("/api/v1/credentials").json() == {"credentials": []}
+            assert (
+                client.delete(f"/api/v1/credentials/{credential_id}", headers=headers).status_code
+                == 204
+            )
+            assert (
+                client.delete(f"/api/v1/credentials/{uuid4()}", headers=headers).status_code == 404
+            )
+            runs = client.get("/api/v1/runs")
+            assert runs.status_code == 200
+            body = runs.json()["runs"]
+            assert len(body) == 1
+            assert body[0]["status"] == "queued"
+            assert body[0]["issue_number"] == 7
+            assert body[0]["repository"] == "owner/repo-91001"
