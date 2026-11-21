@@ -3,6 +3,22 @@
 The canonical scope is [plan.md](plan.md); acceptance criteria remain in
 [todo.md](todo.md). The older blueprint is historical.
 
+## 21 November 2026 — controlled local foundation recheck
+
+- Clean commit `743b3e1` passed all five local demo cases, including revision,
+  approval, simulated branch/PR publication and response-loss recovery. A
+  separate PostgreSQL test denied pending/forged approval without remote mutation.
+- Fresh locked bootstrap, `make check` (949 backend, 37 console and 31 Edge tests;
+  222 optional database skips), 12 deterministic fixtures, package/frontend
+  builds and all 13 serial browser tests passed.
+- CI now includes a disposable PostgreSQL 17 service for the demo and approval
+  denial boundary. Its first GitHub run is still unverified. The recorded
+  [clean local evidence](../docs/evidence/local-foundation-20261121.md) distinguishes
+  fixture behavior and remaining hosted gates; T34 live qualification stays open.
+- The existing lockfile update and untracked artifacts were preserved. Clean
+  bootstrap still reports the committed `undici` dependency audit finding;
+  no clean dependency audit result is claimed.
+
 ## 11 October 2026
 
 - T01: complete. `make check` passed formatting, lint, strict typing and 10 tests;

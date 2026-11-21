@@ -12,6 +12,21 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: continuum_ci
+          POSTGRES_DB: postgres
+          # Disposable runner-local service only; no deployed credentials.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U continuum_ci -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,3 +41,19 @@ jobs:
         run: make eval-corpus
       - name: Build package and console
         run: make build-package build-frontend
+      - name: Create disposable demonstration databases
+        run: |
+          uv run --locked --python 3.13 python - <<'PY'
+          import psycopg
+          database_url = "postgresql://continuum_ci@127.0.0.1:5432/postgres"
+          with psycopg.connect(database_url, autocommit=True) as connection:
+              connection.execute("CREATE DATABASE continuum_checkpoint_d_test")
+              connection.execute("CREATE DATABASE continuum_t22_test")
+          PY
+      - name: Verify local review and publication boundaries
+        env:
+          CONTINUUM_CHECKPOINT_D_TEST_DATABASE_URL: postgresql://continuum_ci@127.0.0.1:5432/continuum_checkpoint_d_test
+          CONTINUUM_T22_TEST_DATABASE_URL: postgresql://continuum_ci@127.0.0.1:5432/continuum_t22_test
+        run: |
+          make demo-local CONFIRM_DISPOSABLE_FAULT_DATABASES=1
+          make test-target TARGET=tests/integration/test_github_publication.py::test_forged_approval_pending_action_and_corrupt_source_bytes_are_denied

@@ -18,9 +18,14 @@ identified base `9510352` and a dirty worktree, so it is not clean-commit
 reproducible evidence. An earlier run failed the standalone reconciliation case;
 the direct test and the complete rerun passed afterward.
 
+Follow-up verification of clean commit `743b3e1` passed all five demo cases with
+`tested_source_reproducible=true`. The [clean local evidence](evidence/local-foundation-20261121.md)
+records the complete checks and their limits.
+
 The local-quality GitHub Actions workflow is new and has not yet run on GitHub.
-Its non-secret checks do not run the destructive PostgreSQL demonstration or
-replace the deployed qualification below.
+It now creates a disposable runner-local PostgreSQL 17 service and exact-name
+test databases for the demonstration and pending-approval rejection check.
+It uses no hosted credentials and does not replace deployed qualification.
 
 Status on 20 October 2026: **BLOCKED / NOT RUN**. Public admission remains off.
 The owner deferred T34's live demonstration until service setup is available.

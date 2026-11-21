@@ -35,8 +35,9 @@ cluster-wide test roles, so do not share the cluster with an application databas
 or run these suites concurrently. Install Python 3.13 and `uv`, Node.js 22.12 or
 newer and npm, and run `make bootstrap`. Create both empty databases in that
 dedicated cluster before starting: the fixtures connect to them and reset their
-contents; they do not create them. Their database user must be able to create
-and remove roles and run migrations. Configure the two loopback URLs privately:
+contents; they do not create them. Use that disposable cluster's superuser
+administration identity for the test URLs; the fixtures create separate restricted
+runtime roles. Configure the two loopback URLs privately:
 
 - `CONTINUUM_CHECKPOINT_D_TEST_DATABASE_URL`: database `continuum_checkpoint_d_test`.
 - `CONTINUUM_T22_TEST_DATABASE_URL`: database `continuum_t22_test`.
