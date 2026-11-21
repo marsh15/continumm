@@ -1,5 +1,27 @@
 # Deployed launch qualification
 
+## Local foundation check — 21 November 2026
+
+On reviewed base `9510352`, local `make check` passed with 949 backend tests,
+37 console tests and 31 Edge tests; 222 optional database tests were skipped.
+`make eval-corpus` completed 12 deterministic boundary fixtures. A separate
+PostgreSQL 17 test rejected pending approval before remote mutation, and the
+lost-create-response reconciliation test passed. The frontend browser suite
+passed 13 tests on a serial retry; the initial parallel run timed out in three
+tests under host load. These results use fixtures and do not establish live model
+quality, real GitHub publication, managed sandbox behavior, or hosted readiness.
+
+The complete `make demo-local` rerun passed all five cases on a dedicated local
+PostgreSQL 17 cluster: both worker recovery cases, lost-create reconciliation,
+and the normal and response-lost revision-to-publication journeys. The report
+identified base `9510352` and a dirty worktree, so it is not clean-commit
+reproducible evidence. An earlier run failed the standalone reconciliation case;
+the direct test and the complete rerun passed afterward.
+
+The local-quality GitHub Actions workflow is new and has not yet run on GitHub.
+Its non-secret checks do not run the destructive PostgreSQL demonstration or
+replace the deployed qualification below.
+
 Status on 20 October 2026: **BLOCKED / NOT RUN**. Public admission remains off.
 The owner deferred T34's live demonstration until service setup is available.
 A local configuration-presence check found no runtime database, GitHub App ID/key,

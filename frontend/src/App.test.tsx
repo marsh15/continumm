@@ -59,6 +59,10 @@ describe("foundation screen", () => {
       "f48f3a9a-5f95-4efa-8a67-b6eecafc9120",
     );
     expect(screen.getByText(/The public service has not launched\./)).toBeInTheDocument();
+    expect(screen.getByText(/fixture-supplied changes and simulated publication/)).toBeInTheDocument();
+    expect(screen.getByText(/Readiness checks database connectivity/)).toHaveTextContent(
+      "it does not mean task submission or publication is available",
+    );
   });
 
   it("provides a real route fallback without suggesting product functionality", () => {

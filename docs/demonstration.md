@@ -32,7 +32,11 @@ remote response loss. See [process-proof details](evidence/checkpoint-d-local.md
 Use a POSIX host with SIGKILL/SIGSTOP support and an isolated disposable
 PostgreSQL 17 cluster. The fixtures create and remove
 cluster-wide test roles, so do not share the cluster with an application database
-or run these suites concurrently. Configure the two loopback URLs privately:
+or run these suites concurrently. Install Python 3.13 and `uv`, Node.js 22.12 or
+newer and npm, and run `make bootstrap`. Create both empty databases in that
+dedicated cluster before starting: the fixtures connect to them and reset their
+contents; they do not create them. Their database user must be able to create
+and remove roles and run migrations. Configure the two loopback URLs privately:
 
 - `CONTINUUM_CHECKPOINT_D_TEST_DATABASE_URL`: database `continuum_checkpoint_d_test`.
 - `CONTINUUM_T22_TEST_DATABASE_URL`: database `continuum_t22_test`.
@@ -44,7 +48,9 @@ make test-faults CONFIRM_DISPOSABLE_FAULT_DATABASES=1
 ```
 
 Run the complete local demonstration with `make demo-local`, the same explicit
-disposable-database confirmation, and the two test URLs. The runner records actual
+disposable-database confirmation (`make demo-local CONFIRM_DISPOSABLE_FAULT_DATABASES=1`),
+and the two test URLs. **This resets and drops test data and cluster-wide test roles.**
+Never use a hosted or shared cluster. The runner records actual
 case outcomes and labels the report local-only. Missing configuration, skipped
 cases and failed experiments cannot produce a successful demonstration report.
 Neither target runs OpenAI, deploys Render, or creates GitHub resources.

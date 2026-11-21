@@ -1,0 +1,28 @@
+name: Local quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: astral-sh/setup-uv@v5
+      - name: Install locked dependencies
+        run: make bootstrap
+      - name: Check code and tests
+        run: make check
+      - name: Run deterministic corpus
+        run: make eval-corpus
+      - name: Build package and console
+        run: make build-package build-frontend

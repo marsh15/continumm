@@ -33,6 +33,10 @@ function FoundationPage() {
           Continumm is building a service that helps developers turn bounded coding tasks into
           reviewed pull requests. The public service has not launched.
         </p>
+        <p className="intro-copy">
+          The local demonstration uses fixture-supplied changes and simulated publication;
+          it does not generate code with a model or create a GitHub pull request.
+        </p>
       </section>
 
       <section className="status-section" aria-labelledby="status-title">
@@ -47,6 +51,7 @@ function FoundationPage() {
           <ServiceCheck label="Process" query={live} />
           <ServiceCheck label="Readiness" query={ready} />
         </div>
+        <p>Readiness checks database connectivity; it does not mean task submission or publication is available.</p>
       </section>
 
       <footer className="page-footer">
