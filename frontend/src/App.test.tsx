@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router";
 import { App } from "./App";
@@ -7,6 +7,7 @@ import { App } from "./App";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  document.cookie = "csrf_token=; Max-Age=0; path=/";
 });
 
 function renderApp(path = "/") {
@@ -145,5 +146,35 @@ describe("session controls", () => {
     renderApp("/");
     const link = await screen.findByRole("link", { name: "Sign in with GitHub" });
     expect(link).toHaveAttribute("href", "/api/v1/auth/github/start");
+  });
+
+  it("requires confirmation before deleting an account and clears the signed-in state", async () => {
+    document.cookie = "csrf_token=account-csrf; path=/";
+    const requests = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path === "/api/v1/auth/session") {
+        return jsonResponse({ user_id: "account-id", github_user_id: 42, login: "octocat", expires_at: "2026-12-01T00:00:00Z" });
+      }
+      if (path === "/api/v1/me") {
+        expect(init?.method).toBe("DELETE");
+        expect(new Headers(init?.headers).get("X-CSRF-Token")).toBe("account-csrf");
+        return jsonResponse({ scope: "account", subject_id: "account-id", accepted: true, state: "pending", cleanup_pending: 1 }, 202);
+      }
+      return jsonResponse({ status: "ok", checks: null });
+    });
+    vi.stubGlobal("fetch", requests);
+    renderApp();
+
+    fireEvent.click(await screen.findByRole("link", { name: "Account" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep account" }));
+    expect(requests.mock.calls.some(([path]) => path === "/api/v1/me")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm account deletion" }));
+
+    expect(await screen.findByRole("heading", { name: "Account deletion accepted" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Service cleanup is pending.");
+    expect(screen.queryByText("octocat")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sign in with GitHub" })).toBeInTheDocument();
   });
 });

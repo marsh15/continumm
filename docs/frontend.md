@@ -33,6 +33,14 @@ The same-origin `EventSource` uses the session cookie and listens for `run.event
 
 FastAPI serves the Vite production output from `frontend/dist` in a local checkout and `/app/static` in the container. Only files resolved within that static directory are served. Extensionless browser routes receive the SPA shell; missing `/api`, `/auth`, and `/health` routes remain JSON errors.
 
+From Tasks, select a registered repository and optionally enter its GitHub issue
+number. A run waiting for a provider key can resume with an active saved key for
+its admitted provider. Saving a key in Repositories makes it available to select
+on the run page. The run page also supports cancellation, displays unresolved
+external effects, and links to the observed GitHub PR after successful publication.
+Signed-in owners can request account deletion from Account. The deletion response
+distinguishes revoked access from pending service cleanup.
+
 ## Local commands
 
 Run the API and Vite in separate terminals:

@@ -92,8 +92,11 @@ class CancellationService:
             run = connection.execute(
                 text(
                     "SELECT status, deadline_at, clock_timestamp() AS database_now "
-                    "FROM runtime_private.runs "
-                    "WHERE owner_id=:owner_id AND run_id=:run_id FOR UPDATE"
+                    "FROM runtime_private.runs AS run "
+                    "WHERE owner_id=:owner_id AND run_id=:run_id "
+                    "AND (to_jsonb(run)->>'content_deleted_at') IS NULL "
+                    "AND COALESCE((to_jsonb(run)->>'content_expires_at')::timestamptz, "
+                    "'infinity'::timestamptz) > clock_timestamp() FOR UPDATE"
                 ),
                 {"owner_id": owner_id, "run_id": run_id},
             ).one_or_none()

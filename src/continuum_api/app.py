@@ -273,7 +273,7 @@ def create_app(
     csrf_guard = csrf_guard or browser_csrf
     application.include_router(create_auth_router(auth_boundary))
     application.state.sse_stream_limiter = _StreamLimiter()
-    application.include_router(create_run_router(principal_resolver))
+    application.include_router(create_run_router(principal_resolver, csrf_guard))
     application.include_router(
         create_retention_router(principal_resolver, retention_service_factory, csrf_guard)
     )

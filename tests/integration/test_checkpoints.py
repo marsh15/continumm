@@ -40,7 +40,11 @@ from continuum_api.runtime.artifact_persistence import (
 )
 from continuum_api.runtime.leases import ExecutionLease, QueueService
 from continuum_api.runtime.persistence import Principal, RunStatus, RuntimeRepository
-from continuum_api.runtime.run_queries import event_page_response, read_event_page, read_run
+from continuum_api.runtime.run_queries import (
+    event_page_response,
+    read_event_page,
+    read_run_snapshot,
+)
 from continuum_api.runtime.scheduler import RuntimeRecoveryService
 from continuum_api.runtime.transitions import NextWork, TransitionService
 
@@ -205,7 +209,7 @@ async def _exercise_checkpoint_scenarios(
     with pytest.raises(CheckpointStorageError, match="corrupt_artifact"):
         await service.restore_archive(principal, third_lease, receipt_one.artifact_id)
     _assert_corrupt_artifact_attention(admin_engine, main_owner, main_run, third_lease)
-    visible_run = read_run(runtime_engine, principal, main_run)
+    visible_run = read_run_snapshot(runtime_engine, principal, main_run)
     assert visible_run is not None and visible_run.status is RunStatus.NEEDS_ATTENTION
     visible_page = event_page_response(
         main_run,

@@ -152,6 +152,36 @@ class CredentialService:
         with self._connection() as connection:
             self.bind_run_in_transaction(connection, run_id, provider, credential_id)
 
+    def bind_saved_replacement(self, run_id: UUID, credential_id: UUID) -> None:
+        """Bind a saved key to the immutable provider of an owned admitted run."""
+        with self._connection() as connection:
+            self._lock_user(connection, active=True)
+            row = (
+                connection.execute(
+                    text(
+                        "SELECT run.status, run.deadline_at AS content_deadline, pins.provider "
+                        "FROM runtime_private.runs AS run "
+                        "JOIN runtime_private.run_admission_pins AS pins USING (owner_id, run_id) "
+                        "WHERE run.owner_id=:owner AND run.run_id=:run "
+                        "AND run.content_deleted_at IS NULL "
+                        "AND run.content_expires_at > clock_timestamp() FOR UPDATE OF run"
+                    ),
+                    {"owner": self._principal.account_id, "run": run_id},
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if row is None:
+                raise CredentialError("credential_run_unavailable")
+            run = dict(row)
+            self._require_open_run(connection, run)
+            credential = self._lock_credential(connection, credential_id)
+            if credential["scope"] != CredentialScope.SAVED.value:
+                raise CredentialError("credential_unavailable")
+            self._bind_locked_run(
+                connection, run, run_id, CredentialProvider(run["provider"]), credential
+            )
+
     def bind_run_in_transaction(
         self,
         connection: Connection,
@@ -177,7 +207,18 @@ class CredentialService:
         run = self._lock_run(connection, run_id)
         self._require_open_run(connection, run)
         credential = self._lock_credential(connection, credential_id)
+        self._bind_locked_run(connection, run, run_id, provider, credential)
+
+    def _bind_locked_run(
+        self,
+        connection: Connection,
+        run: Mapping[str, Any],
+        run_id: UUID,
+        provider: CredentialProvider,
+        credential: Mapping[str, Any],
+    ) -> None:
         self._require_usable(connection, credential, provider, run_id)
+        credential_id: UUID = credential["credential_id"]
         existing = connection.execute(
             text(
                 "SELECT provider, credential_id FROM runtime_private.run_credentials "

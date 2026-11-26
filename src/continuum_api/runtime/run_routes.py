@@ -1,4 +1,4 @@
-"""Read-only authenticated run snapshot, event page, and replayable SSE routes."""
+"""Authenticated run reads, replayable events, and owner controls."""
 
 from __future__ import annotations
 
@@ -13,12 +13,16 @@ from uuid import UUID
 import anyio
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy import Engine
+from sqlalchemy.exc import SQLAlchemyError
 
 from continuum_api.api_models import ErrorResponse
+from continuum_api.credentials import CredentialError
+from continuum_api.runtime.cancellation import CancellationService, RuntimeRunNotFound
 from continuum_api.runtime.database import create_runtime_engine
-from continuum_api.runtime.persistence import Principal
+from continuum_api.runtime.persistence import Principal, RunStatus
+from continuum_api.runtime.provider_credentials import CredentialService
 from continuum_api.runtime.run_queries import (
     EventPageResponse,
     EventStreamErrorPayload,
@@ -29,18 +33,33 @@ from continuum_api.runtime.run_queries import (
     event_page_response,
     parse_event_cursor,
     read_event_page,
-    read_run,
     read_run_list,
-    run_snapshot_response,
+    read_run_snapshot,
 )
 from continuum_api.settings import get_settings
 
 PrincipalResolver = Callable[[Request], Principal | Awaitable[Principal]]
+CsrfGuard = Callable[[Request], bool | Awaitable[bool]]
 _MAX_PAGE_SIZE = 100
 _DEFAULT_PAGE_SIZE = 50
+_MAX_CREDENTIAL_BODY_BYTES = 1024
 _POLL_SECONDS = 1.0
 _HEARTBEAT_SECONDS = 15.0
 _MAX_STREAM_SECONDS = 60.0
+
+
+class CancelRunResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    run_id: UUID
+    status: RunStatus
+    adopted: bool
+
+
+class RunCredentialRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    credential_id: UUID
 
 
 class _StreamLimiter:
@@ -87,7 +106,9 @@ def get_runtime_engine(request: Request) -> Engine:
         return configured
 
 
-def create_run_router(principal_resolver: PrincipalResolver | None) -> APIRouter:
+def create_run_router(
+    principal_resolver: PrincipalResolver | None, csrf_guard: CsrfGuard | None = None
+) -> APIRouter:
     router = APIRouter(prefix="/api/v1/runs", tags=["runs"])
 
     async def authenticated_principal(request: Request) -> Principal:
@@ -103,6 +124,18 @@ def create_run_router(principal_resolver: PrincipalResolver | None) -> APIRouter
         if not isinstance(principal, Principal) or not isinstance(principal.account_id, UUID):
             raise HTTPException(status_code=401, detail="authentication_required")
         return principal
+
+    async def require_csrf(request: Request) -> None:
+        token = request.headers.get("x-csrf-token")
+        if csrf_guard is None or not token or len(token) > 512 or not request.headers.get("origin"):
+            raise HTTPException(403, "csrf_failed")
+        try:
+            result = csrf_guard(request)
+            allowed = await result if inspect.isawaitable(result) else result
+        except Exception:
+            allowed = False
+        if allowed is not True:
+            raise HTTPException(403, "csrf_failed")
 
     @router.get(
         "",
@@ -139,12 +172,83 @@ def create_run_router(principal_resolver: PrincipalResolver | None) -> APIRouter
     ) -> RunSnapshotResponse:
         response.headers["Cache-Control"] = "private, no-store"
         try:
-            run = read_run(engine, principal, run_id)
+            snapshot = read_run_snapshot(engine, principal, run_id)
         except Exception:
             raise HTTPException(status_code=503, detail="runtime_database_unavailable") from None
-        if run is None:
+        if snapshot is None:
             raise HTTPException(status_code=404, detail="not_found")
-        return run_snapshot_response(run)
+        return snapshot
+
+    @router.post(
+        "/{run_id}/cancel",
+        response_model=CancelRunResponse,
+        responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 422, 503)},
+    )
+    async def cancel_run(
+        run_id: UUID,
+        request: Request,
+        response: Response,
+        principal: Principal = Depends(authenticated_principal),  # noqa: B008
+    ) -> CancelRunResponse:
+        await require_csrf(request)
+        engine = get_runtime_engine(request)
+        try:
+            receipt = await anyio.to_thread.run_sync(
+                CancellationService(engine, principal).cancel, run_id
+            )
+        except RuntimeRunNotFound:
+            raise HTTPException(404, "not_found") from None
+        except SQLAlchemyError:
+            raise HTTPException(503, "runtime_database_unavailable") from None
+        response.headers["Cache-Control"] = "private, no-store"
+        return CancelRunResponse(
+            run_id=receipt.run_id, status=receipt.run_status, adopted=receipt.adopted
+        )
+
+    @router.post(
+        "/{run_id}/credential",
+        status_code=204,
+        responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 413, 422, 503)},
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {"schema": RunCredentialRequest.model_json_schema()}
+                },
+            }
+        },
+    )
+    async def replace_run_credential(
+        run_id: UUID,
+        request: Request,
+        principal: Principal = Depends(authenticated_principal),  # noqa: B008
+    ) -> Response:
+        await require_csrf(request)
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(chunk) > _MAX_CREDENTIAL_BODY_BYTES - len(raw):
+                raise HTTPException(413, "request_body_too_large")
+            raw.extend(chunk)
+        try:
+            body = RunCredentialRequest.model_validate_json(bytes(raw))
+        except ValidationError:
+            raise HTTPException(422, "validation_error") from None
+        engine = get_runtime_engine(request)
+        try:
+            await anyio.to_thread.run_sync(
+                CredentialService(engine, principal, None).bind_saved_replacement,
+                run_id,
+                body.credential_id,
+            )
+        except CredentialError as error:
+            if error.code in {"credential_run_unavailable", "credential_not_found"}:
+                raise HTTPException(404, "not_found") from None
+            if error.code == "credential_account_unavailable":
+                raise HTTPException(403, "account_unavailable") from None
+            if error.code == "credential_storage_unavailable":
+                raise HTTPException(503, error.code) from None
+            raise HTTPException(422, "credential_unavailable") from None
+        return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
 
     @router.get(
         "/{run_id}/events",

@@ -2,11 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
 import {
+  cancelRun,
   deleteRun,
+  getRepositoryCredentials,
   getRunEventPage,
   getRunExternalEffects,
   getRunSnapshot,
   reconcileRunExternalEffect,
+  replaceRunCredential,
   RUN_EVENT_PAGE_SIZE,
   type ExternalEffect,
   type ExternalEffectReconcileResponse,
@@ -22,6 +25,7 @@ import {
 } from "./useRunEventStream";
 
 const MAX_EVENT_PAGES = 10;
+const githubPullRequestUrl = /^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9][0-9]*$/;
 
 const externalEffectsQueryKey = (runId: string) => ["run", runId, "external-effects"] as const;
 
@@ -61,7 +65,7 @@ function reconcileMessage(result: ExternalEffectReconcileResponse): string {
 
 function ExternalEffectResult({ result }: { result: ExternalEffectReconcileResponse }) {
   const message = reconcileMessage(result);
-  const link = result.pr_url && /^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9][0-9]*$/.test(result.pr_url)
+  const link = result.pr_url && githubPullRequestUrl.test(result.pr_url)
     ? result.pr_url
     : undefined;
 
@@ -133,7 +137,7 @@ function ExternalEffectsSection({ runId }: { runId: string }) {
             {effectsQuery.data?.effects.map((effect) => {
               const isInvestigating = reconcileMutation.isPending && reconcileMutation.variables === effect.effect_id;
               const hasError = reconcileMutation.isError && reconcileMutation.variables === effect.effect_id;
-              const evidenceUrl = effect.evidence.pr_url && /^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9][0-9]*$/.test(effect.evidence.pr_url)
+              const evidenceUrl = effect.evidence.pr_url && githubPullRequestUrl.test(effect.evidence.pr_url)
                 ? effect.evidence.pr_url
                 : undefined;
 
@@ -338,7 +342,132 @@ function DeleteRunSection({ runId }: { runId: string }) {
   );
 }
 
+function CancelRunSection({ runId, refresh }: { runId: string; refresh: () => Promise<void> }) {
+  const queryClient = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
+  const mutation = useMutation({
+    mutationFn: () => cancelRun(runId),
+    onSuccess: async () => {
+      await Promise.all([
+        refresh(),
+        queryClient.invalidateQueries({ queryKey: externalEffectsQueryKey(runId) }),
+      ]);
+    },
+  });
+
+  return (
+    <section className="run-delete-section" aria-labelledby="run-cancel-heading">
+      <h2 id="run-cancel-heading">Cancel this run</h2>
+      <p className="timeline-message">
+        Cancellation stops new work and keeps the run history. Actions already sent to GitHub may still need investigation.
+      </p>
+      <div className="run-delete-actions">
+        <button
+          className="text-button"
+          type="button"
+          ref={trigger}
+          hidden={confirming}
+          onClick={() => {
+            setConfirming(true);
+            requestAnimationFrame(() => confirm.current?.focus());
+          }}
+        >Cancel run</button>
+        {confirming ? (
+          <>
+            <button className="text-button" type="button" ref={confirm} onClick={() => mutation.mutate()} disabled={mutation.isPending}>
+              {mutation.isPending ? "Cancelling…" : "Confirm cancellation"}
+            </button>
+            <button className="text-button" type="button" disabled={mutation.isPending} onClick={() => {
+              mutation.reset();
+              setConfirming(false);
+              requestAnimationFrame(() => trigger.current?.focus());
+            }}>Keep run active</button>
+          </>
+        ) : null}
+      </div>
+      {mutation.isError ? <ErrorDisplay error={mutation.error} title="Could not cancel run" /> : null}
+    </section>
+  );
+}
+
+function RunCredentialSection({ runId, provider, refresh }: {
+  runId: string;
+  provider: RunSnapshot["provider"];
+  refresh: () => Promise<void>;
+}) {
+  const [credentialId, setCredentialId] = useState("");
+  const credentials = useQuery({
+    queryKey: ["repository-credentials"],
+    queryFn: ({ signal }) => getRepositoryCredentials(signal),
+    retry: false,
+  });
+  const mutation = useMutation({
+    mutationFn: (id: string) => replaceRunCredential(runId, id),
+    onSuccess: refresh,
+  });
+  const providerName = provider === "openai" ? "OpenAI" : provider === "anthropic" ? "Anthropic" : null;
+  const matching = credentials.data?.credentials.filter((credential) => (
+    (!provider || credential.provider === provider) &&
+    (!credential.expires_at || Date.parse(credential.expires_at) > Date.now())
+  )) ?? [];
+  const selected = matching.find((credential) => credential.credential_id === credentialId);
+
+  return (
+    <section className="run-delete-section" aria-labelledby="run-credential-heading">
+      <h2 id="run-credential-heading">Resume with a saved key</h2>
+      <p className="timeline-message">
+        {providerName ? `This run needs an active ${providerName} key.` : "This run needs an active key for its selected provider."}{" "}
+        Save a new key in <Link to="/settings/repositories">Repositories</Link> if needed, then return here to resume this run.
+      </p>
+      {credentials.isPending ? <p className="repository-message" role="status">Loading saved keys…</p> : null}
+      {credentials.isError ? (
+        <>
+          <ErrorDisplay error={credentials.error} title="Could not load saved keys" />
+          <button className="text-button" type="button" onClick={() => void credentials.refetch()} disabled={credentials.isFetching}>
+            Retry loading keys
+          </button>
+        </>
+      ) : null}
+      {credentials.isSuccess && matching.length === 0 ? <p className="repository-message">No matching saved keys.</p> : null}
+      {credentials.isSuccess && matching.length > 0 ? (
+        <form className="repository-register-form" onSubmit={(event) => {
+          event.preventDefault();
+          if (selected && !mutation.isPending) mutation.mutate(selected.credential_id);
+        }}>
+          <div className="field-group">
+            <label htmlFor="run-credential">Saved API key</label>
+            <select id="run-credential" value={selected?.credential_id ?? ""} onChange={(event) => {
+              mutation.reset();
+              setCredentialId(event.target.value);
+            }} disabled={mutation.isPending}>
+              <option value="">Choose a saved key</option>
+              {matching.map((credential) => (
+                <option key={credential.credential_id} value={credential.credential_id}>
+                  {credential.provider === "openai" ? "OpenAI" : "Anthropic"} · {credential.credential_id.slice(0, 8)}…
+                </option>
+              ))}
+            </select>
+          </div>
+          <button className="text-button" type="submit" disabled={!selected || mutation.isPending}>
+            {mutation.isPending ? "Resuming…" : "Resume run"}
+          </button>
+        </form>
+      ) : null}
+      {mutation.isError ? <ErrorDisplay error={mutation.error} title="Could not resume run" /> : null}
+    </section>
+  );
+}
+
 function RunDetailForRun({ runId }: { runId: string }) {
+  const queryClient = useQueryClient();
+  async function refreshRun() {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: runSnapshotQueryKey(runId) }),
+      queryClient.invalidateQueries({ queryKey: ["runs"], exact: true }),
+    ]);
+  }
   const snapshotQuery = useQuery({
     queryKey: runSnapshotQueryKey(runId),
     queryFn: ({ signal }) => getRunSnapshot(runId, signal),
@@ -428,6 +557,9 @@ function RunDetailForRun({ runId }: { runId: string }) {
           {snapshot.status === "waiting_approval" ? (
             <Link to={`/runs/${encodeURIComponent(runId)}/review`} className="review-route-link">Review candidate</Link>
           ) : null}
+          {snapshot.status === "succeeded" && snapshot.pull_request_url && githubPullRequestUrl.test(snapshot.pull_request_url) ? (
+            <a href={snapshot.pull_request_url} className="review-route-link" target="_blank" rel="noreferrer">Open published pull request</a>
+          ) : null}
           <Link to="/" className="text-link">Service status</Link>
         </div>
       </div>
@@ -456,7 +588,7 @@ function RunDetailForRun({ runId }: { runId: string }) {
           <div>
             <dt>Status</dt>
             <dd>
-              <span className={`run-status run-status-${statusTone(snapshot.status)}`}>
+              <span className={`run-status run-status-${statusTone(snapshot.status)}`} role="status">
                 {humanize(snapshot.status)}
               </span>
             </dd>
@@ -483,6 +615,11 @@ function RunDetailForRun({ runId }: { runId: string }) {
           <div><dt>Latest event sequence</dt><dd><code>{snapshot.event_watermark}</code></dd></div>
         </dl>
       </section>
+
+      {snapshot.status === "waiting_credentials" ? (
+        <RunCredentialSection runId={runId} provider={snapshot.provider} refresh={refreshRun} />
+      ) : null}
+      {!terminal ? <CancelRunSection runId={runId} refresh={refreshRun} /> : null}
 
       <ExternalEffectsSection runId={runId} />
 

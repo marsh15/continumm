@@ -11,6 +11,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import text
 from test_agent_loop import T22Database, _expire_worker_lease
 from test_agent_loop import t22_database as t22_database
@@ -18,6 +19,7 @@ from test_approvals import _close_scenario, _decide, _read_approval, create_froz
 from test_github_publication import FakeGitHub
 from test_github_publication import _service as _branch_service
 
+from continuum_api.app import create_app
 from continuum_api.publication.github_pr import GitHubPullRequest
 from continuum_api.runtime.approvals import RepositoryPublicationFacts
 from continuum_api.runtime.cancellation import CancellationService
@@ -27,6 +29,7 @@ from continuum_api.runtime.github_pr_publication import (
 )
 from continuum_api.runtime.leases import ExecutionLease, LeaseLost
 from continuum_api.runtime.persistence import (
+    Principal,
     RunStatus,
     RuntimeRepository,
 )
@@ -243,6 +246,21 @@ def test_completion_requires_real_branch_and_pull_request_confirmation_and_adopt
         assert not receipt.adopted
         assert replay.adopted and replay.result_id == receipt.result_id
         assert _run_status(t22_database, scenario) is RunStatus.SUCCEEDED
+        path = f"/api/v1/runs/{scenario.run.run_id}"
+        for principal in (scenario.principal, Principal(uuid4())):
+            app = create_app(
+                principal_resolver=lambda _request, owner=principal: owner,
+                runtime_engine=t22_database.runtime_engine,
+            )
+            with TestClient(app) as client:
+                snapshot = client.get(path)
+                if principal == scenario.principal:
+                    assert snapshot.status_code == 200
+                    assert snapshot.json()["pull_request_url"] == (
+                        "https://github.com/fixture-owner/fixture-project/pull/17"
+                    )
+                else:
+                    assert snapshot.status_code == 404
     finally:
         _close_scenario(scenario)
 

@@ -9,8 +9,9 @@ from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
+from continuum_api.credentials import CredentialProvider
 from continuum_api.runtime.persistence import (
     Principal,
     RunRecord,
@@ -20,6 +21,9 @@ from continuum_api.runtime.persistence import (
 )
 
 MAX_POSTGRES_BIGINT = 9_223_372_036_854_775_807
+_GITHUB_PULL_REQUEST_URL = re.compile(
+    r"https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*"
+)
 _CURSOR_PATTERN = re.compile(r"^(?:0|[1-9][0-9]{0,18})$")
 _EVENT_TYPE_PATTERN = re.compile(r"^[a-z][a-z0-9_.]{0,127}$")
 _ID_KEYS = frozenset({"attempt_id", "job_id", "step_id", "next_job_id"})
@@ -64,6 +68,8 @@ class RunSnapshotResponse(BaseModel):
     deadline_at: datetime | None
     event_watermark: str
     content_expires_at: datetime | None = None
+    provider: Literal["openai", "anthropic"] | None = None
+    pull_request_url: str | None = None
 
 
 class RunSummaryResponse(BaseModel):
@@ -176,18 +182,6 @@ def parse_event_cursor(value: str | None) -> int:
     return parsed
 
 
-def run_snapshot_response(run: RunRecord) -> RunSnapshotResponse:
-    return RunSnapshotResponse(
-        run_id=run.run_id,
-        status=run.status,
-        revision=run.revision,
-        created_at=run.created_at,
-        deadline_at=run.deadline_at,
-        content_expires_at=run.content_expires_at,
-        event_watermark=str(run.event_watermark),
-    )
-
-
 def read_run_list(engine: Engine, principal: Principal, *, limit: int) -> RunListResponse:
     with engine.connect() as connection:
         with connection.begin():
@@ -266,12 +260,66 @@ def project_event_data(payload: dict[str, Any]) -> EventData:
     return EventData.model_validate(projected)
 
 
-def read_run(engine: Engine, principal: Principal, run_id: UUID) -> RunRecord | None:
+def read_run_snapshot(
+    engine: Engine, principal: Principal, run_id: UUID
+) -> RunSnapshotResponse | None:
     with engine.connect() as connection:
         connection = connection.execution_options(isolation_level="REPEATABLE READ")
         with connection.begin():
             repository = RuntimeRepository(connection, principal)
-            return repository.get_run(run_id)
+            run = repository.get_run(run_id)
+            if run is None:
+                return None
+            identity = {"owner": principal.account_id, "run": run_id}
+            provider: Literal["openai", "anthropic"] | None = None
+            pull_request_url: str | None = None
+            if run.status is RunStatus.WAITING_CREDENTIALS:
+                stored_provider = connection.execute(
+                    text(
+                        "SELECT payload->>'provider' FROM runtime_private.events "
+                        "WHERE owner_id=:owner AND run_id=:run "
+                        "AND sequence=1 AND event_type='run.admitted'"
+                    ),
+                    identity,
+                ).scalar_one_or_none()
+                if stored_provider == CredentialProvider.OPENAI:
+                    provider = "openai"
+                elif stored_provider == CredentialProvider.ANTHROPIC:
+                    provider = "anthropic"
+            elif run.status is RunStatus.SUCCEEDED and connection.scalar(
+                text(
+                    "SELECT to_regclass('runtime_private.external_operation_observations') "
+                    "IS NOT NULL"
+                )
+            ):
+                observed_url = connection.execute(
+                    text(
+                        "SELECT observation.details->>'url' "
+                        "FROM runtime_private.external_operation_observations AS observation "
+                        "JOIN runtime_private.external_operations AS operation "
+                        "USING (owner_id, run_id, operation_id) "
+                        "WHERE operation.owner_id=:owner AND operation.run_id=:run "
+                        "AND operation.operation_key='github:pull-request' "
+                        "AND operation.status='confirmed' AND observation.outcome='confirmed' "
+                        "AND observation.observation_key='pull-request-reference'"
+                    ),
+                    identity,
+                ).scalar_one_or_none()
+                if isinstance(observed_url, str) and _GITHUB_PULL_REQUEST_URL.fullmatch(
+                    observed_url
+                ):
+                    pull_request_url = observed_url
+            return RunSnapshotResponse(
+                run_id=run.run_id,
+                status=run.status,
+                revision=run.revision,
+                created_at=run.created_at,
+                deadline_at=run.deadline_at,
+                content_expires_at=run.content_expires_at,
+                event_watermark=str(run.event_watermark),
+                provider=provider,
+                pull_request_url=pull_request_url,
+            )
 
 
 def read_event_page(

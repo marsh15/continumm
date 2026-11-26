@@ -41,7 +41,9 @@ export type SessionInfo = components["schemas"]["SessionResponse"];
 export type RunListResponse = components["schemas"]["RunListResponse"];
 export type RunSummary = RunListResponse["runs"][number];
 export type AdmissionResult = components["schemas"]["AdmissionResponse"];
+export type RunSubmission = paths["/api/v1/runs"]["post"]["requestBody"]["content"]["application/json"]["source"];
 export type DeletionReceipt = components["schemas"]["DeletionResponse"];
+type CancellationReceipt = components["schemas"]["CancelRunResponse"];
 
 export const RUN_EVENT_PAGE_SIZE = 50;
 
@@ -302,7 +304,7 @@ function isDeletionReceipt(value: unknown): value is DeletionReceipt {
     typeof value.state === "string" && typeof value.subject_id === "string";
 }
 
-async function requestNoContent(path: string, init: Pick<RequestInit, "method" | "headers">): Promise<void> {
+async function requestNoContent(path: string, init: Pick<RequestInit, "method" | "headers" | "body">): Promise<void> {
   let response: Response;
   try {
     response = await fetch(path, { ...init, credentials: "same-origin" });
@@ -358,16 +360,11 @@ export function revokeCredential(credentialId: string): Promise<void> {
   });
 }
 
-export function submitRun(input: {
-  registration_id: number;
-  request_id: string;
-  task: string;
-  credential_id?: string;
-}, idempotencyKey: string): Promise<AdmissionResult> {
+export function submitRun(source: RunSubmission, idempotencyKey: string): Promise<AdmissionResult> {
   return requestJson("/api/v1/runs", isAdmissionResult, undefined, {
     method: "POST",
     headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey, ...csrfHeaders() },
-    body: JSON.stringify({ source: { kind: "free_text", ...input } }),
+    body: JSON.stringify({ source }),
   });
 }
 
@@ -375,6 +372,35 @@ export function deleteRun(runId: string): Promise<DeletionReceipt> {
   return requestJson(`/api/v1/runs/${encodeURIComponent(runId)}`, isDeletionReceipt, undefined, {
     method: "DELETE",
     headers: csrfHeaders(),
+  });
+}
+
+export function deleteAccount(): Promise<DeletionReceipt> {
+  return requestJson("/api/v1/me", (value): value is DeletionReceipt => (
+    isDeletionReceipt(value) && value.scope === "account" && value.accepted
+  ), undefined, { method: "DELETE", headers: csrfHeaders() });
+}
+
+function isCancellationReceipt(value: unknown): value is CancellationReceipt {
+  return isRecord(value) && typeof value.run_id === "string" &&
+    runStatuses.some((status) => status === value.status) && typeof value.adopted === "boolean";
+}
+
+export function cancelRun(runId: string): Promise<CancellationReceipt> {
+  return requestJson(`/api/v1/runs/${encodeURIComponent(runId)}/cancel`, isCancellationReceipt, undefined, {
+    method: "POST",
+    headers: csrfHeaders(),
+  });
+}
+
+export function replaceRunCredential(runId: string, credentialId: string): Promise<void> {
+  const request: paths["/api/v1/runs/{run_id}/credential"]["post"]["requestBody"]["content"]["application/json"] = {
+    credential_id: credentialId,
+  };
+  return requestNoContent(`/api/v1/runs/${encodeURIComponent(runId)}/credential`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...csrfHeaders() },
+    body: JSON.stringify(request),
   });
 }
 
@@ -579,6 +605,8 @@ function isRunSnapshot(value: unknown): value is RunSnapshot {
     (value.deadline_at === null || typeof value.deadline_at === "string") &&
     (value.content_expires_at === undefined || value.content_expires_at === null ||
       (typeof value.content_expires_at === "string" && Number.isFinite(Date.parse(value.content_expires_at)))) &&
+    (value.provider == null || isRepositoryProvider(value.provider)) &&
+    (value.pull_request_url == null || typeof value.pull_request_url === "string") &&
     isDecimalSequence(value.event_watermark)
   );
 }

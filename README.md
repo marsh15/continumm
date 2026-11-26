@@ -5,14 +5,16 @@ Continumm is a service under development for turning bounded coding tasks into r
 The [controlled demonstration](docs/demonstration.md) exercises local revision,
 approval, branch/PR publication and response-loss recovery, with separate actual
 worker-death and stale-worker experiments. Run it with `make demo-local` against
-explicitly disposable local test databases. Real OpenAI generation and normal
-GitHub publication on Render remain pending setup and model-workflow composition.
-An opt-in [publication worker](docs/activity-runner.md) can execute already-approved
-work for one existing run when its server dependencies are configured.
+explicitly disposable local test databases. The opt-in [workflow worker](docs/activity-runner.md)
+provides bounded execution for one existing admitted run. Real model generation
+and GitHub publication on Render still require hosted setup and qualification.
 
 ## Local development
 
-The backend requires Python 3.13 and [uv](https://docs.astral.sh/uv/); the frontend requires Node.js 22.12 or newer. Install the locked dependencies with:
+The backend requires Python 3.13 and [uv](https://docs.astral.sh/uv/). CI and the
+container use Node.js 26.10.0. The frontend also supports Node.js 22.22.2+ on the
+22 line and 24.15.0+ on the 24 line. Install the locked dependencies with the
+bootstrap target.
 
 ```sh
 make bootstrap
@@ -56,11 +58,11 @@ The complete product scope and ordered implementation backlog are in [tasks/plan
 
 ## Local lifecycle and release evidence
 
-The implementation includes owner-scoped repository registration and run
-admission, verified GitHub command intent, shared review decisions, failed-delivery
-recovery, retention/deletion controls, and restricted operator tools. These are
-local implementation capabilities; the hosted command drain and complete coding
-workflow still need T34 composition and live qualification.
+The implementation includes owner-scoped repository registration, run admission,
+cancellation, and saved credential replacement, along with verified GitHub command
+intent, shared review decisions, failed-delivery recovery, retention controls,
+and restricted operator tools. The hosted command drain and complete coding
+workflow still need live qualification.
 
 - [Command intake](docs/github-commands.md), [admission](docs/run-admission.md),
   and [retention](docs/retention.md)

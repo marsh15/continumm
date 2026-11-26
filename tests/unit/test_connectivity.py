@@ -6,12 +6,14 @@ import asyncio
 import json
 from collections.abc import Callable
 from dataclasses import replace
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
 
 from continuum_api.connectivity import smoke as smoke_module
+from continuum_api.connectivity import storage as storage_module
 from continuum_api.connectivity.database import (
     ClaimResult,
     DatabaseFailure,
@@ -179,25 +181,22 @@ def test_oversized_upload_response_is_unknown_and_not_retried() -> None:
     assert len(requests) == 1
 
 
-class _SlowStream(httpx.AsyncByteStream):
-    async def __aiter__(self):
-        yield b'{"public":'
-        await asyncio.sleep(0.03)
-        yield b"false}"
+def test_stream_total_deadline_stops_a_drip_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 0.0
+    monkeypatch.setattr(storage_module, "time", SimpleNamespace(monotonic=lambda: now))
 
-    async def aclose(self) -> None:
-        pass
+    class DripStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            nonlocal now
+            yield b'{"public":'
+            now = 2.0
+            yield b"false}"
 
-
-def test_stream_total_deadline_stops_a_drip_response() -> None:
-    storage, requests = _storage(
-        lambda _request: httpx.Response(200, stream=_SlowStream()),
-        deadline=0.01,
-    )
+    storage, requests = _storage(lambda _request: httpx.Response(200, stream=DripStream()))
     try:
 
         async def exercise() -> None:
-            with pytest.raises(StorageFailure, match="bucket_check_timeout"):
+            with pytest.raises(StorageFailure, match="bucket_check_response_timeout"):
                 await storage.check_private_bucket()
 
         asyncio.run(exercise())

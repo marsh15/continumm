@@ -149,9 +149,96 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   FakeEventSource.reset();
+  document.cookie = "csrf_token=; Max-Age=0; path=/";
 });
 
 describe("run detail", () => {
+  it.each([
+    ["https://github.com/octo/project/pull/42", true],
+    ["https://example.com/octo/project/pull/42", false],
+  ])("links only to a confirmed GitHub pull request URL %s", async (url, expected) => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input), window.location.origin).pathname;
+      if (path === "/api/v1/auth/session") return apiError("authentication_required", "Sign in.", 401);
+      if (path.endsWith("/events")) return jsonResponse(page(RUN_ONE));
+      if (path.endsWith("/external-effects")) return jsonResponse(emptyEffects(RUN_ONE));
+      return jsonResponse({ ...snapshot(RUN_ONE, "0", "succeeded"), pull_request_url: url });
+    }));
+    renderRun();
+
+    expect(await screen.findByText("Succeeded")).toBeInTheDocument();
+    const link = screen.queryByRole("link", { name: "Open published pull request" });
+    if (expected) expect(link).toHaveAttribute("href", url);
+    else expect(link).not.toBeInTheDocument();
+  });
+
+  it("waits for confirmation before cancelling and keeps the run detail open", async () => {
+    document.cookie = "csrf_token=run-control-csrf; path=/";
+    let status = "running";
+    const requests = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input), window.location.origin).pathname;
+      if (path === "/api/v1/auth/session") return apiError("authentication_required", "Sign in.", 401);
+      if (path.endsWith("/events")) return jsonResponse(page(RUN_ONE));
+      if (path.endsWith("/external-effects")) return jsonResponse(emptyEffects(RUN_ONE));
+      if (path.endsWith("/cancel")) {
+        expect(init?.method).toBe("POST");
+        expect(new Headers(init?.headers).get("X-CSRF-Token")).toBe("run-control-csrf");
+        status = "cancelled";
+        return jsonResponse({ run_id: RUN_ONE, status, adopted: false });
+      }
+      return jsonResponse(snapshot(RUN_ONE, "0", status));
+    });
+    vi.stubGlobal("fetch", requests);
+    const { router } = renderRun();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep run active" }));
+    expect(requests.mock.calls.some(([url]) => String(url).endsWith("/cancel"))).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm cancellation" }));
+
+    expect(await screen.findByText("Cancelled")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(`/runs/${RUN_ONE}`);
+    expect(screen.queryByRole("button", { name: "Cancel run" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Unresolved effects" })).toBeInTheDocument();
+  });
+
+  it("resumes a waiting run with a saved credential for its pinned provider", async () => {
+    document.cookie = "csrf_token=run-control-csrf; path=/";
+    let status = "waiting_credentials";
+    const credential = (credential_id: string, provider: string) => ({
+      credential_id, provider, scope: "saved", status: "active",
+      created_at: "2026-10-12T08:00:00Z", expires_at: null,
+    });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input), window.location.origin).pathname;
+      if (path === "/api/v1/auth/session") return apiError("authentication_required", "Sign in.", 401);
+      if (path === "/api/v1/credentials") return jsonResponse({
+        credentials: [credential("openai-id", "openai"), credential("anthropic-id", "anthropic")],
+      });
+      if (path.endsWith("/events")) return jsonResponse(page(RUN_ONE));
+      if (path.endsWith("/external-effects")) return jsonResponse(emptyEffects(RUN_ONE));
+      if (path.endsWith("/credential")) {
+        expect(init?.method).toBe("POST");
+        expect(new Headers(init?.headers).get("X-CSRF-Token")).toBe("run-control-csrf");
+        expect(JSON.parse(String(init?.body))).toEqual({ credential_id: "openai-id" });
+        status = "queued";
+        return new Response(null, { status: 204 });
+      }
+      return jsonResponse({ ...snapshot(RUN_ONE, "0", status), provider: "openai" });
+    }));
+    renderRun();
+
+    const select = await screen.findByRole("combobox", { name: "Saved API key" });
+    expect(screen.getByRole("button", { name: "Resume run" })).toBeDisabled();
+    expect(screen.queryByRole("option", { name: /Anthropic/ })).not.toBeInTheDocument();
+    fireEvent.change(select, { target: { value: "openai-id" } });
+    fireEvent.click(screen.getByRole("button", { name: "Resume run" }));
+
+    expect(await screen.findByText("Queued")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Resume with a saved key" })).not.toBeInTheDocument();
+  });
+
   it("shows an explicit loading state before the authoritative snapshot arrives", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
     renderRun();

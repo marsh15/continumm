@@ -16,11 +16,15 @@ from threading import Event
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import DBAPIError
 
+from continuum_api.app import create_app
 from continuum_api.auth.github import GitHubIssueSnapshot
+from continuum_api.credentials import CredentialCipher, CredentialProvider, CredentialScope
 from continuum_api.runtime.admission import (
     AdmissionError,
     AdmissionService,
@@ -232,6 +236,7 @@ def test_admission_queue_replay_continuation_and_rls() -> None:
         )
         _assert_idempotency_and_durable_request_replay(admin_engine, services, rejected[0][0])
         _assert_free_text_uses_request_identity(admin_engine, services, rejected[0][0])
+        _assert_console_run_controls(runtime_engine, admitted[1], admitted[2])
 
         runtime_engine.dispose()
         runtime_engine = None
@@ -246,6 +251,86 @@ def test_admission_queue_replay_continuation_and_rls() -> None:
         finally:
             _cleanup_database(admin_engine)
             admin_engine.dispose()
+
+
+def _assert_console_run_controls(runtime_engine, admitted, other_admitted) -> None:
+    owner, run = admitted
+    other, other_run = other_admitted
+    principal = Principal(owner["owner"])
+    cipher = CredentialCipher("test", {"test": b"k" * 32})
+    credentials = CredentialService(runtime_engine, principal, cipher)
+    other_credentials = CredentialService(runtime_engine, Principal(other["owner"]), cipher)
+
+    def save(service, provider):
+        return service.save(
+            provider,
+            SecretStr("synthetic-model-key"),
+            scope=CredentialScope.SAVED,
+            saved_key_opt_in=True,
+        )
+
+    good = save(credentials, CredentialProvider.OPENAI)
+    wrong_provider = save(credentials, CredentialProvider.ANTHROPIC)
+    other_key = save(other_credentials, CredentialProvider.OPENAI)
+    app = create_app(
+        principal_resolver=lambda _request: principal,
+        csrf_guard=lambda request: request.headers.get("x-csrf-token") == "valid",
+        runtime_engine=runtime_engine,
+    )
+    headers = {"origin": "https://app.example", "x-csrf-token": "valid"}
+    path = f"/api/v1/runs/{run.run_id}"
+    other_path = f"/api/v1/runs/{other_run.run_id}"
+    with TestClient(app) as client:
+        snapshot = client.get(path).json()
+        assert snapshot["status"] == "waiting_credentials"
+        assert snapshot["provider"] == "openai"
+        assert client.post(f"{path}/cancel").status_code == 403
+        assert client.post(f"{path}/credential", json={}).status_code == 403
+        assert client.post(f"{other_path}/cancel", headers=headers).status_code == 404
+
+        def bind(key, *, target=path):
+            return client.post(
+                f"{target}/credential",
+                json={"credential_id": str(key.credential_id)},
+                headers=headers,
+            )
+
+        assert bind(good, target=other_path).status_code == 404
+        assert bind(other_key).status_code == 404
+        assert bind(wrong_provider).status_code == 422
+        assert client.get(path).json()["event_watermark"] == snapshot["event_watermark"]
+        assert (
+            client.post(
+                f"{path}/credential",
+                json={"credential_id": str(good.credential_id), "extra": 1},
+                headers=headers,
+            ).status_code
+            == 422
+        )
+        assert (
+            client.post(f"{path}/credential", content=b"x" * 1025, headers=headers).status_code
+            == 413
+        )
+        for _ in range(2):
+            response = bind(good)
+            assert response.status_code == 204 and response.content == b""
+        assert client.get(path).json()["status"] == "queued"
+        for adopted in (False, True):
+            response = client.post(f"{path}/cancel", headers=headers)
+            assert response.status_code == 200
+            assert response.json() == {
+                "run_id": str(run.run_id),
+                "status": "cancelled",
+                "adopted": adopted,
+            }
+        assert bind(good).status_code == 404
+        assert client.get(path).json()["status"] == "cancelled"
+        events = client.get(f"{path}/events").json()["events"]
+        assert [event["type"] for event in events].count("credential.bound") == 1
+        assert [event["type"] for event in events].count("run.cancelled") == 1
+        assert client.delete(path, headers=headers).status_code == 202
+        assert client.get(path).status_code == 404
+        assert client.post(f"{path}/cancel", headers=headers).status_code == 404
 
 
 def _assert_active_issue_adoption(services, owner, original, github: SyntheticGitHub) -> None:

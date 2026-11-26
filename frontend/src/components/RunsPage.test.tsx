@@ -37,7 +37,7 @@ afterEach(() => {
 });
 
 describe("tasks page", () => {
-  it("lists runs and submits a task with an idempotency key and CSRF token", async () => {
+  it.each([undefined, 27])("submits a task with issue number %s and stable request identity", async (issue) => {
     const user = userEvent.setup();
     document.cookie = "csrf_token=csrf-test-token; path=/";
     const posts: Array<{ headers: Record<string, string>; body: { source: Record<string, unknown> } }> = [];
@@ -60,6 +60,7 @@ describe("tasks page", () => {
     expect(screen.getByRole("link", { name: "Review" })).toHaveAttribute("href", "/runs/99999999-bbbb-cccc-dddd-eeeeeeeeeeee/review");
 
     await user.selectOptions(await screen.findByLabelText("Repository"), "7");
+    if (issue) await user.type(screen.getByLabelText("GitHub issue number (optional)"), String(issue));
     await user.type(screen.getByLabelText("Task"), "Fix the off-by-one in pager");
     await user.click(screen.getByRole("button", { name: "Submit task" }));
 
@@ -67,8 +68,31 @@ describe("tasks page", () => {
     expect(posts).toHaveLength(1);
     expect(posts[0].headers["X-CSRF-Token"]).toBe("csrf-test-token");
     expect(posts[0].headers["Idempotency-Key"]).toMatch(/^console-[0-9a-f-]{36}$/);
-    expect(posts[0].body.source).toMatchObject({ kind: "free_text", registration_id: 7, task: "Fix the off-by-one in pager" });
+    expect(posts[0].body.source).toMatchObject({ registration_id: 7, task: "Fix the off-by-one in pager" });
+    expect(posts[0].body.source.kind).toBe(issue ? "issue" : "free_text");
+    expect(posts[0].body.source.issue_number).toBe(issue);
     expect(posts[0].body.source.request_id).toBe(posts[0].headers["Idempotency-Key"].replace("console-", ""));
+  });
+
+  it("offers a retry when setup data is unavailable", async () => {
+    const user = userEvent.setup();
+    let repositoryRequests = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/v1/repositories") {
+        if (++repositoryRequests === 1) return json({
+          code: "repository_storage_unavailable", message: "Try again.", retryable: true, request_id: "r",
+        }, 503);
+        return json({ repositories: [repository] });
+      }
+      if (String(input) === "/api/v1/credentials") return json({ credentials: [] });
+      return json({ runs: [] });
+    }));
+    renderPage();
+
+    expect(await screen.findByRole("alert", { name: "Could not load task setup" })).toBeInTheDocument();
+    expect(screen.queryByText(/Register a repository first/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry loading task setup" }));
+    expect(await screen.findByLabelText("Repository")).toBeInTheDocument();
   });
 
   it("shows the API error when admission is disabled and keeps the form usable", async () => {

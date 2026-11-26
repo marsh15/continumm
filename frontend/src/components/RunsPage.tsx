@@ -37,14 +37,21 @@ function NewTaskForm({
   const queryClient = useQueryClient();
   const [registrationId, setRegistrationId] = useState("");
   const [credentialId, setCredentialId] = useState("");
+  const [issueNumber, setIssueNumber] = useState("");
   const [task, setTask] = useState("");
-  const [formError, setFormError] = useState("");
+  const [formError, setFormError] = useState<{ field: string; message: string } | null>(null);
+  const repositoryRef = useRef<HTMLSelectElement>(null);
+  const issueRef = useRef<HTMLInputElement>(null);
   const taskRef = useRef<HTMLTextAreaElement>(null);
   // Resubmitting unchanged content reuses the identities so a lost response is adopted; any edit starts a new request.
   const attempt = useRef(newAttempt());
   const mutation = useMutation({
-    mutationFn: (input: { registration_id: number; task: string; credential_id?: string }) =>
-      submitRun({ ...input, request_id: attempt.current.requestId }, attempt.current.idempotencyKey),
+    mutationFn: ({ issue, ...input }: { registration_id: number; task: string; credential_id?: string; issue?: number }) => {
+      const base = { ...input, request_id: attempt.current.requestId };
+      return submitRun(issue === undefined ? { ...base, kind: "free_text" } : {
+        ...base, kind: "issue", issue_number: issue,
+      }, attempt.current.idempotencyKey);
+    },
     onSuccess: async (result) => {
       attempt.current = newAttempt();
       await queryClient.invalidateQueries({ queryKey: runsKey });
@@ -52,27 +59,55 @@ function NewTaskForm({
     },
   });
   const selected = repositories.find((repository) => String(repository.id) === registrationId);
-  const matchingCredentials = credentials.filter((credential) => !selected?.provider || credential.provider === selected.provider);
+  const matchingCredentials = credentials.filter((credential) => (
+    credential.provider === selected?.provider &&
+    (!credential.expires_at || Date.parse(credential.expires_at) > Date.now())
+  ));
+  const selectedCredential = matchingCredentials.find((key) => key.credential_id === credentialId);
+
+  function edit(field: string) {
+    attempt.current = newAttempt();
+    if (formError?.field === field) setFormError(null);
+  }
+
+  function errorProps(field: string) {
+    return formError?.field === field
+      ? { "aria-invalid": true, "aria-describedby": "task-form-error" }
+      : {};
+  }
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (mutation.isPending) return;
     if (!selected) {
-      setFormError("Choose a registered repository.");
+      setFormError({ field: "repository", message: "Choose a registered repository." });
+      repositoryRef.current?.focus();
+      return;
+    }
+    const issueText = issueNumber.trim();
+    const issue = Number(issueText);
+    if (issueText && (!/^[1-9][0-9]*$/.test(issueText) || issue > 2_147_483_647)) {
+      setFormError({ field: "issue", message: "Enter a valid GitHub issue number." });
+      issueRef.current?.focus();
+      return;
+    }
+    if (credentialId && !selectedCredential) {
+      setFormError({ field: "credential", message: "Choose an active saved credential or use the repository default." });
       return;
     }
     const trimmed = task.trim();
     if (!trimmed) {
-      setFormError("Describe the task you want done.");
+      setFormError({ field: "task", message: "Describe the task you want done." });
       taskRef.current?.focus();
       return;
     }
-    setFormError("");
-    const input: { registration_id: number; task: string; credential_id?: string } = {
+    setFormError(null);
+    mutation.mutate({
       registration_id: selected.id,
       task: trimmed,
-    };
-    if (credentialId) input.credential_id = credentialId;
-    mutation.mutate(input);
+      issue: issueText ? issue : undefined,
+      credential_id: selectedCredential?.credential_id,
+    });
   }
 
   return (
@@ -95,8 +130,10 @@ function NewTaskForm({
               <label htmlFor="task-repository">Repository</label>
               <select
                 id="task-repository"
+                ref={repositoryRef}
                 value={registrationId}
-                onChange={(event) => { attempt.current = newAttempt(); setRegistrationId(event.target.value); setCredentialId(""); }}
+                {...errorProps("repository")}
+                onChange={(event) => { edit("repository"); setRegistrationId(event.target.value); setCredentialId(""); }}
                 disabled={mutation.isPending}
               >
                 <option value="">Choose a repository</option>
@@ -109,14 +146,27 @@ function NewTaskForm({
             </div>
             <div className="field-group">
               <label htmlFor="task-credential">Saved credential</label>
-              <select id="task-credential" value={credentialId} onChange={(event) => { attempt.current = newAttempt(); setCredentialId(event.target.value); }} disabled={mutation.isPending || !selected}>
+              <select id="task-credential" value={credentialId} {...errorProps("credential")} onChange={(event) => { edit("credential"); setCredentialId(event.target.value); }} disabled={mutation.isPending || !selected}>
                 <option value="">Use the repository default</option>
+                {credentialId && !selectedCredential ? <option value={credentialId} disabled>Selected credential unavailable</option> : null}
                 {matchingCredentials.map((credential) => (
                   <option key={credential.credential_id} value={credential.credential_id}>
                     {credential.provider} · {credential.credential_id.slice(0, 8)}…
                   </option>
                 ))}
               </select>
+            </div>
+            <div className="field-group">
+              <label htmlFor="task-issue">GitHub issue number (optional)</label>
+              <input
+                id="task-issue"
+                ref={issueRef}
+                inputMode="numeric"
+                value={issueNumber}
+                {...errorProps("issue")}
+                onChange={(event) => { edit("issue"); setIssueNumber(event.target.value); }}
+                disabled={mutation.isPending}
+              />
             </div>
           </div>
           <div className="field-group task-field">
@@ -127,13 +177,12 @@ function NewTaskForm({
               rows={6}
               maxLength={MAX_TASK_LENGTH}
               value={task}
-              aria-invalid={formError ? "true" : undefined}
-              aria-describedby={formError ? "task-error" : undefined}
-              onChange={(event) => { attempt.current = newAttempt(); setTask(event.target.value); }}
+              {...errorProps("task")}
+              onChange={(event) => { edit("task"); setTask(event.target.value); }}
               disabled={mutation.isPending}
             />
-            {formError ? <span className="field-error" id="task-error" role="alert">{formError}</span> : null}
           </div>
+          {formError ? <p className="field-error" id="task-form-error" role="alert">{formError.message}</p> : null}
           <button className="text-button repository-primary-action" type="submit" disabled={mutation.isPending}>
             {mutation.isPending ? "Submitting task…" : "Submit task"}
           </button>
@@ -157,6 +206,7 @@ export function RunsPage() {
     retry: false,
   });
   const unauthenticated = [runsQuery, repositoriesQuery, credentialsQuery].some((query) => isUnauthenticated(query.error));
+  const taskSetupError = repositoriesQuery.error ?? credentialsQuery.error;
 
   return (
     <main id="main-content" tabIndex={-1} className="page-shell repositories-page">
@@ -174,10 +224,16 @@ export function RunsPage() {
         </section>
       ) : (
         <>
-          <NewTaskForm
-            repositories={repositoriesQuery.data?.repositories ?? []}
-            credentials={credentialsQuery.data?.credentials ?? []}
-          />
+          {taskSetupError ? (
+            <section className="repository-register-section" aria-label="Task setup">
+              <ErrorDisplay error={taskSetupError} title="Could not load task setup" />
+              <button className="text-button" type="button" onClick={() => void Promise.all([
+                repositoriesQuery.refetch(), credentialsQuery.refetch(),
+              ])}>Retry loading task setup</button>
+            </section>
+          ) : repositoriesQuery.data && credentialsQuery.data ? (
+            <NewTaskForm repositories={repositoriesQuery.data.repositories} credentials={credentialsQuery.data.credentials} />
+          ) : <p className="repository-message" role="status">Loading task setup…</p>}
           <section className="repository-list-section" aria-labelledby="run-list-title">
             <div className="repository-section-heading">
               <div><p className="eyebrow">Your account</p><h2 id="run-list-title">Recent tasks</h2></div>

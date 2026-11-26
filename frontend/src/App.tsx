@@ -3,6 +3,7 @@ import { Link, Route, Routes, useLocation } from "react-router";
 import { useEffect, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getLiveness, getReadiness, getSession, githubSignInPath, logout } from "./api/client";
+import { AccountPage, sessionKey } from "./components/AccountPage";
 import { RunsPage } from "./components/RunsPage";
 import { RunDetailPage } from "./components/RunDetailPage";
 import { ReviewPage } from "./components/ReviewPage";
@@ -64,7 +65,7 @@ function FoundationPage() {
 
 function SessionControls() {
   const queryClient = useQueryClient();
-  const session = useQuery({ queryKey: ["session"], queryFn: ({ signal }) => getSession(signal), retry: false, staleTime: 60_000 });
+  const session = useQuery({ queryKey: sessionKey, queryFn: ({ signal }) => getSession(signal), retry: false, staleTime: 60_000 });
   const signOut = useMutation({
     mutationFn: logout,
     onSuccess: () => {
@@ -76,13 +77,14 @@ function SessionControls() {
     return (
       <span className="session-controls">
         <span>Signed in as <strong>{session.data.login}</strong></span>
+        <Link to="/settings/account">Account</Link>
         <button className="text-button" type="button" onClick={() => signOut.mutate()} disabled={signOut.isPending}>
           {signOut.isPending ? "Signing out…" : "Sign out"}
         </button>
       </span>
     );
   }
-  if (session.isError) return <a href={githubSignInPath}>Sign in with GitHub</a>;
+  if (session.isError || session.data === null) return <a href={githubSignInPath}>Sign in with GitHub</a>;
   return null;
 }
 
@@ -106,6 +108,7 @@ export function App() {
       : pathname.startsWith("/runs/") ? "Run"
       : pathname === "/runs" ? "Tasks"
       : pathname === "/settings/repositories" ? "Repositories"
+      : pathname === "/settings/account" ? "Account"
       : pathname === "/operations" ? "Operations"
       : pathname === "/" ? "Service status" : "Page not found";
     document.title = `${title} · Continumm`;
@@ -131,6 +134,7 @@ export function App() {
       <Routes>
         <Route path="/" element={<FoundationPage />} />
         <Route path="/settings/repositories" element={<RepositoriesPage />} />
+        <Route path="/settings/account" element={<AccountPage />} />
         <Route path="/operations" element={<OperatorPage />} />
         <Route path="/runs" element={<RunsPage />} />
         <Route path="/runs/:runId" element={<RunDetailPage />} />
