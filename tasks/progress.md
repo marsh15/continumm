@@ -24,6 +24,10 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   The image's non-root offline smoke confirmed that it contains the built console
   and includes the cancellation route. The original local `undici` lockfile edit
   was present during verification and remains outside these commits.
+- `make check` passed with 957 backend tests, 222 opt-in database or benchmark
+  skips, 44 console tests, and 31 Edge tests. A separate run with all PostgreSQL 17
+  fixture databases and the benchmark enabled passed all 1,179 backend tests.
+  The expanded GitHub Actions workflow still needs its first hosted run.
 - Remaining release work includes hosted integration and live qualification,
   browser entry for run-scoped provider keys, and authorized artifact downloads
   after publication. Public admission remains disabled. See the [completion
