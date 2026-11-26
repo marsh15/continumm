@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '26.10.0'
       - uses: astral-sh/setup-uv@v5
       - name: Install locked dependencies
         run: make bootstrap
@@ -41,7 +41,11 @@ jobs:
         run: make eval-corpus
       - name: Build package and console
         run: make build-package build-frontend
-      - name: Create disposable demonstration databases
+      - name: Install Chromium for console tests
+        run: npm --prefix frontend exec -- playwright install --with-deps chromium
+      - name: Exercise the built console
+        run: npm --prefix frontend run test:e2e -- --workers=1
+      - name: Create disposable test databases
         run: |
           uv run --locked --python 3.13 python - <<'PY'
           import psycopg
@@ -49,6 +53,7 @@ jobs:
           with psycopg.connect(database_url, autocommit=True) as connection:
               connection.execute("CREATE DATABASE continuum_checkpoint_d_test")
               connection.execute("CREATE DATABASE continuum_t22_test")
+              connection.execute("CREATE DATABASE continuum_t36_test")
           PY
       - name: Verify local review and publication boundaries
         env:
@@ -57,3 +62,16 @@ jobs:
         run: |
           make demo-local CONFIRM_DISPOSABLE_FAULT_DATABASES=1
           make test-target TARGET=tests/integration/test_github_publication.py::test_forged_approval_pending_action_and_corrupt_source_bytes_are_denied
+      - name: Verify runtime and owner controls on PostgreSQL
+        env:
+          CONTINUUM_T22_TEST_DATABASE_URL: postgresql://continuum_ci@127.0.0.1:5432/continuum_t22_test
+          CONTINUUM_T35_TEST_DATABASE_URL: postgresql://continuum_ci@127.0.0.1:5432/continuum_t22_test
+          CONTINUUM_T36_TEST_DATABASE_URL: postgresql://continuum_ci@127.0.0.1:5432/continuum_t36_test
+        run: |
+          uv run --locked --python 3.13 python scripts/run_tests.py -q \
+            tests/integration/test_admission.py \
+            tests/integration/test_publication_completion.py \
+            tests/integration/test_wake_worker_pg.py \
+            tests/integration/test_wake_worker_process.py \
+            tests/integration/test_status_comment_wake_pg.py \
+            tests/security/test_account_isolation.py

@@ -4,11 +4,16 @@ __pycache__
 .pytest_cache
 .ruff_cache
 .mypy_cache
+.artifacts
+.continuum-exports
+.continuum-quarantine
 dist
 build
 node_modules
 frontend/node_modules
 frontend/dist
+frontend/playwright-report
+frontend/test-results
 .env
 .env.*
 !.env.example

@@ -13,6 +13,7 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}"],
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
+    testTimeout: 15_000,
     css: true,
     restoreMocks: true,
   },

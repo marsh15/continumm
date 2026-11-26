@@ -32,8 +32,8 @@ remote response loss. See [process-proof details](evidence/checkpoint-d-local.md
 Use a POSIX host with SIGKILL/SIGSTOP support and an isolated disposable
 PostgreSQL 17 cluster. The fixtures create and remove
 cluster-wide test roles, so do not share the cluster with an application database
-or run these suites concurrently. Install Python 3.13 and `uv`, Node.js 22.12 or
-newer and npm, and run `make bootstrap`. Create both empty databases in that
+or run these suites concurrently. Install Python 3.13, `uv`, Node.js 26.10.0,
+and npm, then run `make bootstrap`. Create both empty databases in that
 dedicated cluster before starting: the fixtures connect to them and reset their
 contents; they do not create them. Use that disposable cluster's superuser
 administration identity for the test URLs; the fixtures create separate restricted
@@ -42,15 +42,16 @@ runtime roles. Configure the two loopback URLs privately:
 - `CONTINUUM_CHECKPOINT_D_TEST_DATABASE_URL`: database `continuum_checkpoint_d_test`.
 - `CONTINUUM_T22_TEST_DATABASE_URL`: database `continuum_t22_test`.
 
-Run the fault experiments with:
+For the full fault matrix, create the additional disposable databases and
+configure their connections as described in the [failure laboratory](fault-laboratory.md).
 
 ```sh
 make test-faults CONFIRM_DISPOSABLE_FAULT_DATABASES=1
 ```
 
-Run the complete local demonstration with `make demo-local`, the same explicit
-disposable-database confirmation (`make demo-local CONFIRM_DISPOSABLE_FAULT_DATABASES=1`),
-and the two test URLs. **This resets and drops test data and cluster-wide test roles.**
+Run the complete local demonstration using the two test URLs above and explicit
+disposable-database confirmation (`make demo-local CONFIRM_DISPOSABLE_FAULT_DATABASES=1`).
+**This resets and drops test data and cluster-wide test roles.**
 Never use a hosted or shared cluster. The runner records actual
 case outcomes and labels the report local-only. Missing configuration, skipped
 cases and failed experiments cannot produce a successful demonstration report.

@@ -17,9 +17,25 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "docs/fault-matrix.json"
+
+
+def _group_database_url(value: str | None, base: str | None, database: str) -> str:
+    url = make_url(value or base or "")
+    if (
+        url.get_backend_name() != "postgresql"
+        or url.host not in {"127.0.0.1", "localhost", "::1"}
+        or url.query
+    ):
+        raise ValueError("expected a loopback PostgreSQL URL without query parameters")
+    if not value:
+        return url.set(database=database).render_as_string(hide_password=False)
+    if url.database != database:
+        raise ValueError("expected the documented test database name")
+    return value
 
 
 def _run_bounded(
@@ -86,19 +102,10 @@ def main() -> int:
             variable = group["database_env"]
             if variable is None:
                 continue
-            if not environment.get(variable) and base:
-                environment[variable] = (
-                    make_url(base)
-                    .set(database=group["database_name"])
-                    .render_as_string(hide_password=False)
-                )
-            url = make_url(environment.get(variable, ""))
-            if (
-                url.host not in {"127.0.0.1", "localhost", "::1"}
-                or url.database != group["database_name"]
-            ):
-                raise ValueError
-    except Exception:
+            environment[variable] = _group_database_url(
+                environment.get(variable), base, group["database_name"]
+            )
+    except (ArgumentError, ValueError):
         print(
             "matrix requires the documented disposable loopback PostgreSQL databases",
             file=sys.stderr,
