@@ -3,6 +3,32 @@
 The canonical scope is [plan.md](plan.md); acceptance criteria remain in
 [todo.md](todo.md). The older blueprint is historical.
 
+## 26–27 November 2026 — local completion audit
+
+- The console now submits tasks with or without a GitHub issue, offers account
+  deletion, and shows the recorded GitHub PR link after successful publication.
+  Failed repository or credential reads offer a retry in the task form.
+- The run page can cancel work and resume a run with a saved credential. Both
+  mutations require the owner session and CSRF validation. Cancellation keeps
+  history and unresolved external effects visible. Credential replacement checks
+  the admitted provider and active saved credential in one transaction. The
+  PostgreSQL exercise covers replay, deleted runs, and cross-account denial.
+- Local quality CI now runs Chromium and adds PostgreSQL coverage for admission,
+  publication completion, wake and status drains, and account isolation. The
+  fault runner rejects database URL routing overrides. Package and container
+  inputs exclude generated test artifacts. Storage and webhook tests now control
+  the delayed response path so scheduling load does not decide what they cover.
+- Working-tree verification completed all five PostgreSQL demo cases and 22
+  focused database checks. The 13 Chromium tests and 12 deterministic evaluation
+  fixtures passed. The wheel, source archive, console, and Docker image built.
+  The image's non-root offline smoke confirmed that it contains the built console
+  and includes the cancellation route. The original local `undici` lockfile edit
+  was present during verification and remains outside these commits.
+- Remaining release work includes hosted integration and live qualification,
+  browser entry for run-scoped provider keys, and authorized artifact downloads
+  after publication. Public admission remains disabled. See the [completion
+  guide](completion-guide.md) and [release gates](../docs/release-qualification.md).
+
 ## 21 November 2026 — controlled local foundation recheck
 
 - Clean commit `743b3e1` passed all five local demo cases, including revision,

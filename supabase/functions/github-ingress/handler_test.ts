@@ -217,26 +217,27 @@ Deno.test("deadline cancels a stalled body stream before persistence", async () 
 });
 
 Deno.test("deadline returns failure while a delayed persistence result is still pending", async () => {
-  let completedAfterAbort = false;
+  let persistenceSignal: AbortSignal | undefined;
+  const persistence = Promise.withResolvers<PersistOutcome>();
   const handler = createWebhookHandler({
     appId: "12345",
     secret,
-    deadlineMs: 5,
-    persist: (_delivery, signal) =>
-      new Promise<PersistOutcome>((resolve) => {
-        setTimeout(() => {
-          completedAfterAbort = signal.aborted;
-          resolve("inserted");
-        }, 25);
-      }),
+    deadlineMs: 500,
+    persist: (_delivery, signal) => {
+      persistenceSignal = signal;
+      return persistence.promise;
+    },
   });
 
-  assertEquals(
-    (await handler(await request(textEncoder.encode("{}"), secret))).status,
-    503,
-  );
-  await new Promise((resolve) => setTimeout(resolve, 30));
-  assertEquals(completedAfterAbort, true);
+  try {
+    assertEquals(
+      (await handler(await request(textEncoder.encode("{}"), secret))).status,
+      503,
+    );
+    assertEquals(persistenceSignal?.aborted, true);
+  } finally {
+    persistence.resolve("inserted");
+  }
 });
 
 Deno.test("rejects request shape and invalid JSON before persistence", async () => {
