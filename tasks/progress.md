@@ -22,8 +22,8 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   focused database checks. The 13 Chromium tests and 12 deterministic evaluation
   fixtures passed. The wheel, source archive, console, and Docker image built.
   The image's non-root offline smoke confirmed that it contains the built console
-  and includes the cancellation route. The original local `undici` lockfile edit
-  was present during verification and remains outside these commits.
+  and includes the cancellation route. The verified lockfile included `undici`
+  8.12.3, which was committed before updating `main` on GitHub.
 - `make check` passed with 957 backend tests, 222 opt-in database or benchmark
   skips, 44 console tests, and 31 Edge tests. A separate run with all PostgreSQL 17
   fixture databases and the benchmark enabled passed all 1,179 backend tests.
