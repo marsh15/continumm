@@ -221,11 +221,11 @@ describe("run detail", () => {
       if (path.endsWith("/credential")) {
         expect(init?.method).toBe("POST");
         expect(new Headers(init?.headers).get("X-CSRF-Token")).toBe("run-control-csrf");
-        expect(JSON.parse(String(init?.body))).toEqual({ credential_id: "openai-id" });
+        expect(JSON.parse(String(init?.body))).toEqual({ credential_id: "openai-id", credential_revision: 0 });
         status = "queued";
         return new Response(null, { status: 204 });
       }
-      return jsonResponse({ ...snapshot(RUN_ONE, "0", status), provider: "openai" });
+      return jsonResponse({ ...snapshot(RUN_ONE, "0", status), provider: "openai", credential_revision: 0 });
     }));
     renderRun();
 
@@ -237,6 +237,32 @@ describe("run detail", () => {
 
     expect(await screen.findByText("Queued")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Resume with a saved key" })).not.toBeInTheDocument();
+  });
+
+  it("submits a run-scoped key with the observed revision and clears the input", async () => {
+    let status = "waiting_credentials";
+    let clearValue: unknown;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input), window.location.origin).pathname;
+      if (path === "/api/v1/auth/session") return apiError("authentication_required", "Sign in.", 401);
+      if (path === "/api/v1/credentials") return jsonResponse({ credentials: [] });
+      if (path.endsWith("/events")) return jsonResponse(page(RUN_ONE));
+      if (path.endsWith("/external-effects")) return jsonResponse(emptyEffects(RUN_ONE));
+      if (path.endsWith("/credential")) {
+        expect(JSON.parse(String(init?.body))).toEqual({ api_key: "synthetic-run-key", credential_revision: 4 });
+        clearValue = (screen.getByLabelText("API key for this run only") as HTMLInputElement).value;
+        status = "queued";
+        return new Response(null, { status: 204 });
+      }
+      return jsonResponse({ ...snapshot(RUN_ONE, "0", status), provider: "openai", credential_revision: 4 });
+    }));
+    renderRun();
+
+    const key = await screen.findByLabelText("API key for this run only");
+    fireEvent.change(key, { target: { value: "synthetic-run-key" } });
+    fireEvent.click(screen.getByRole("button", { name: "Use key for this run" }));
+    expect(await screen.findByText("Queued")).toBeInTheDocument();
+    expect(clearValue).toBe("");
   });
 
   it("shows an explicit loading state before the authoritative snapshot arrives", () => {

@@ -32,6 +32,7 @@ from continuum_api.runtime.approvals import (
     _validate_publication_facts,
 )
 from continuum_api.runtime.persistence import Principal, RuntimeRepository
+from continuum_api.runtime.published_artifacts import PublishedArtifactService
 from continuum_api.runtime.transitions import TransitionService
 from continuum_api.tools.source_tools import (
     MAX_TOOL_OUTPUT_BYTES,
@@ -126,6 +127,12 @@ class ReviewService:
             transitions or TransitionService(engine, principal),
             storage,
             publication_facts=self._publication_facts,
+        )
+
+    @property
+    def published_artifacts(self) -> PublishedArtifactService:
+        return PublishedArtifactService(
+            self._engine, self._principal, self._storage, self._publication_facts
         )
 
     async def get_review(self, run_id: UUID) -> ReviewResponse:

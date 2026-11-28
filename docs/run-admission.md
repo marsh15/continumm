@@ -2,10 +2,9 @@
 
 Public admission stays disabled by default with
 `CONTINUUM_ENABLE_PUBLIC_ADMISSION=0`. Both the HTTP boundary and the admission
-service enforce the gate. Enabling it is not deployment acceptance: T34's
-source-preparation/worker composition and live demonstration remain deferred.
-An admitted run has a durable initial `source_preparation` job; this change does
-not register that job in the publication-only worker or make provider calls.
+service enforce the gate. An admitted run has a durable initial
+`source_preparation` job. The full workflow worker can claim it after admission.
+Live deployment and publication evidence remain open.
 
 ## API and identities
 
@@ -29,8 +28,18 @@ An optional `credential_id` selects an owned active saved key matching the
 registered provider; otherwise repository defaults apply. The service freshly
 checks the numeric GitHub actor's write rights and App access. Issue sources
 also fetch and verify an ordinary issue, rejecting pull-request payloads.
+An explicit `use_run_scoped_key: true` choice creates a waiting run so the owner
+can enter the key on the run page. This choice bypasses the saved default and
+cannot be combined with `credential_id`.
 The stored eligibility receipt must match the registered profile and the fresh
 base commit. Network reads happen outside the short admission transaction.
+
+The console first calls `GET /api/v1/runs/admission/preview?registration_id=…` to
+show the current authorized source, provider, profile command, budgets and
+retention. It includes the returned `preview_digest` in the next POST. The
+transaction compares that digest to the input pins it will commit. A changed
+preview requires another review, while a retry of a committed request keeps its
+original identity and result. Existing clients can still omit the preview field.
 
 The transaction rechecks account status, defaults version and selected key, then
 commits the run, immutable source/profile/provider/model pins, submission identity,

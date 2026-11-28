@@ -13,12 +13,12 @@ from uuid import UUID
 import anyio
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, RootModel, SecretStr, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from continuum_api.api_models import ErrorResponse
-from continuum_api.credentials import CredentialError
+from continuum_api.credentials import CredentialCipher, CredentialError
 from continuum_api.runtime.cancellation import CancellationService, RuntimeRunNotFound
 from continuum_api.runtime.database import create_runtime_engine
 from continuum_api.runtime.persistence import Principal, RunStatus
@@ -42,7 +42,7 @@ PrincipalResolver = Callable[[Request], Principal | Awaitable[Principal]]
 CsrfGuard = Callable[[Request], bool | Awaitable[bool]]
 _MAX_PAGE_SIZE = 100
 _DEFAULT_PAGE_SIZE = 50
-_MAX_CREDENTIAL_BODY_BYTES = 1024
+_MAX_CREDENTIAL_BODY_BYTES = 32 * 1024
 _POLL_SECONDS = 1.0
 _HEARTBEAT_SECONDS = 15.0
 _MAX_STREAM_SECONDS = 60.0
@@ -56,10 +56,22 @@ class CancelRunResponse(BaseModel):
     adopted: bool
 
 
-class RunCredentialRequest(BaseModel):
+class _CredentialRevision(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
+    credential_revision: int = Field(ge=0, le=9_007_199_254_740_991)
+
+
+class RunCredentialRequest(_CredentialRevision):
     credential_id: UUID
+
+
+class RunScopedKeyRequest(_CredentialRevision):
+    api_key: SecretStr
+
+
+class _CredentialRequest(RootModel[RunCredentialRequest | RunScopedKeyRequest]):
+    pass
 
 
 class _StreamLimiter:
@@ -208,12 +220,19 @@ def create_run_router(
     @router.post(
         "/{run_id}/credential",
         status_code=204,
-        responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 413, 422, 503)},
+        responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 413, 422, 503)},
         openapi_extra={
             "requestBody": {
                 "required": True,
                 "content": {
-                    "application/json": {"schema": RunCredentialRequest.model_json_schema()}
+                    "application/json": {
+                        "schema": {
+                            "oneOf": [
+                                RunCredentialRequest.model_json_schema(),
+                                RunScopedKeyRequest.model_json_schema(),
+                            ]
+                        }
+                    }
                 },
             }
         },
@@ -230,23 +249,35 @@ def create_run_router(
                 raise HTTPException(413, "request_body_too_large")
             raw.extend(chunk)
         try:
-            body = RunCredentialRequest.model_validate_json(bytes(raw))
+            body = _CredentialRequest.model_validate_json(bytes(raw)).root
         except ValidationError:
             raise HTTPException(422, "validation_error") from None
         engine = get_runtime_engine(request)
         try:
+            selection: UUID | SecretStr
+            cipher: CredentialCipher | None = None
+            if isinstance(body, RunScopedKeyRequest):
+                cipher = CredentialCipher.from_settings(get_settings())
+                selection = body.api_key
+            else:
+                selection = body.credential_id
             await anyio.to_thread.run_sync(
-                CredentialService(engine, principal, None).bind_saved_replacement,
+                CredentialService(engine, principal, cipher).replace_run_credential,
                 run_id,
-                body.credential_id,
+                body.credential_revision,
+                selection,
             )
         except CredentialError as error:
             if error.code in {"credential_run_unavailable", "credential_not_found"}:
                 raise HTTPException(404, "not_found") from None
             if error.code == "credential_account_unavailable":
                 raise HTTPException(403, "account_unavailable") from None
+            if error.code in {"credential_binding_changed", "credential_count_limit"}:
+                raise HTTPException(409, error.code) from None
             if error.code == "credential_storage_unavailable":
                 raise HTTPException(503, error.code) from None
+            if error.code.startswith("credential_keyring_"):
+                raise HTTPException(503, "credential_encryption_unconfigured") from None
             raise HTTPException(422, "credential_unavailable") from None
         return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
 

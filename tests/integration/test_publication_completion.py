@@ -33,6 +33,7 @@ from continuum_api.runtime.persistence import (
     RunStatus,
     RuntimeRepository,
 )
+from continuum_api.runtime.review import ReviewService
 from continuum_api.runtime.transitions import InvalidTransition, TransitionReceipt
 
 
@@ -261,6 +262,71 @@ def test_completion_requires_real_branch_and_pull_request_confirmation_and_adopt
                     )
                 else:
                     assert snapshot.status_code == 404
+    finally:
+        _close_scenario(scenario)
+
+
+def test_published_artifact_download_requires_current_owner_and_repository_access(
+    t22_database: T22Database, tmp_path: Path
+) -> None:
+    scenario = create_frozen_approval(t22_database, tmp_path)
+    try:
+        principal = scenario.principal
+
+        def review_service(_request, owner):
+            return ReviewService(
+                t22_database.runtime_engine,
+                owner,
+                scenario.storage,
+                publication_facts=scenario.facts_provider,
+            )
+
+        application = create_app(
+            principal_resolver=lambda _request: principal,
+            review_service_factory=review_service,
+            runtime_engine=t22_database.runtime_engine,
+            csrf_guard=lambda _request: True,
+        )
+        run_path = f"/api/v1/runs/{scenario.run.run_id}"
+        artifact_path = f"/api/v1/artifacts/{scenario.candidate_artifact_id}/download"
+        with TestClient(application) as client:
+            lease, approval_id, digest, _remote = _fully_published(scenario)
+            assert client.get(f"{run_path}/artifacts").status_code == 404
+            assert client.get(artifact_path).status_code == 404
+            _complete(scenario, lease, approval_id, digest)
+
+            listed = client.get(f"{run_path}/artifacts")
+            assert listed.status_code == 200
+            assert listed.json()["artifact_id"] == str(scenario.candidate_artifact_id)
+            assert listed.headers["cache-control"] == "private, no-store"
+            patch = client.get(artifact_path)
+            assert patch.status_code == 200, patch.text
+            assert patch.headers["content-type"].startswith("text/x-diff")
+            assert patch.headers["content-disposition"].startswith("attachment;")
+            assert patch.headers["x-content-type-options"] == "nosniff"
+            assert b"diff --git" in patch.content
+            evidence = client.get(f"{artifact_path}?kind=evidence")
+            assert evidence.status_code == 200, evidence.text
+            assert evidence.json()["manifest_sha256"] == digest
+            assert evidence.json()["approval_id"] == str(approval_id)
+            assert evidence.json()["validation"]["classification"] == "passed"
+
+            principal = Principal(uuid4())
+            assert client.get(artifact_path).status_code == 404
+            principal = scenario.principal
+            facts = scenario.facts_provider.facts
+            scenario.facts_provider.facts = replace(
+                facts, access_proof=replace(facts.access_proof, actor_can_write=False)
+            )
+            assert client.get(f"{artifact_path}?kind=evidence").status_code == 403
+            scenario.facts_provider.facts = facts
+            assert (
+                client.delete(
+                    run_path, headers={"Origin": "https://app.example", "X-CSRF-Token": "valid"}
+                ).status_code
+                == 202
+            )
+            assert client.get(artifact_path).status_code == 404
     finally:
         _close_scenario(scenario)
 

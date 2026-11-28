@@ -48,7 +48,13 @@ Revocation and cleanup work without a configured cipher.
 ## Dispatch and retention
 
 A binding pins the selected provider for a run; replacing a key cannot silently
-switch providers. The internal `authorize_dispatch` operation checks current
+switch providers. The console can use a saved key or accept a key for an individual
+run. The replacement endpoint compares the caller's observed binding revision
+under the owner lock. A stale request cannot restore an older key after a newer
+selection. An uploaded run-scoped key is encrypted and bound in the same
+transaction. It is excluded from the browser's saved-key list.
+
+The internal `authorize_dispatch` operation checks current
 ownership, account state, lease, run deadline, binding, scope, expiry and
 revocation. A final database-clock check occurs after lock waits. Only then does
 it return a one-use grant to trusted adapter code; no provider I/O happens while

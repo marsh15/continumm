@@ -94,41 +94,49 @@ class CredentialService:
                 run = self._lock_run(connection, run_id)
                 self._require_open_run(connection, run)
                 expires_at = run["content_deadline"]
-            count: int = connection.execute(
+            return _metadata(self._insert_credential(connection, identity, envelope, expires_at))
+
+    def _insert_credential(
+        self,
+        connection: Connection,
+        identity: CredentialIdentity,
+        envelope: CredentialEnvelope,
+        expires_at: datetime | None,
+    ) -> dict[str, Any]:
+        count: int = connection.execute(
+            text(
+                "SELECT count(*) FROM runtime_private.provider_credentials "
+                "WHERE owner_id=:owner AND status='active'"
+            ),
+            {"owner": identity.owner_id},
+        ).scalar_one()
+        if count >= 50:
+            raise CredentialError("credential_count_limit")
+        row = (
+            connection.execute(
                 text(
-                    "SELECT count(*) FROM runtime_private.provider_credentials "
-                    "WHERE owner_id=:owner AND status='active'"
+                    "INSERT INTO runtime_private.provider_credentials "
+                    "(credential_id, owner_id, provider, scope, scope_run_id, key_version, "
+                    "nonce, ciphertext, expires_at) VALUES "
+                    "(:id, :owner, :provider, :scope, :run, :version, :nonce, "
+                    ":ciphertext, :expires) RETURNING *"
                 ),
-                {"owner": self._principal.account_id},
-            ).scalar_one()
-            if count >= 50:
-                raise CredentialError("credential_count_limit")
-            row = (
-                connection.execute(
-                    text(
-                        "INSERT INTO runtime_private.provider_credentials "
-                        "(credential_id, owner_id, provider, scope, scope_run_id, key_version, "
-                        "nonce, ciphertext, expires_at) VALUES "
-                        "(:id, :owner, :provider, :scope, :run, :version, :nonce, "
-                        ":ciphertext, :expires) "
-                        "RETURNING *"
-                    ),
-                    {
-                        "id": identity.credential_id,
-                        "owner": identity.owner_id,
-                        "provider": provider.value,
-                        "scope": scope.value,
-                        "run": run_id,
-                        "version": envelope.key_version,
-                        "nonce": envelope.nonce,
-                        "ciphertext": envelope.ciphertext,
-                        "expires": expires_at,
-                    },
-                )
-                .mappings()
-                .one()
+                {
+                    "id": identity.credential_id,
+                    "owner": identity.owner_id,
+                    "provider": identity.provider.value,
+                    "scope": identity.scope.value,
+                    "run": identity.run_id,
+                    "version": envelope.key_version,
+                    "nonce": envelope.nonce,
+                    "ciphertext": envelope.ciphertext,
+                    "expires": expires_at,
+                },
             )
-            return _metadata(dict(row))
+            .mappings()
+            .one()
+        )
+        return dict(row)
 
     def list_metadata(self) -> tuple[CredentialMetadata, ...]:
         with self._connection() as connection:
@@ -152,16 +160,22 @@ class CredentialService:
         with self._connection() as connection:
             self.bind_run_in_transaction(connection, run_id, provider, credential_id)
 
-    def bind_saved_replacement(self, run_id: UUID, credential_id: UUID) -> None:
-        """Bind a saved key to the immutable provider of an owned admitted run."""
+    def replace_run_credential(
+        self, run_id: UUID, expected_revision: int, selection: UUID | SecretStr
+    ) -> None:
+        """Replace the observed binding and resume an owned admitted run atomically."""
         with self._connection() as connection:
             self._lock_user(connection, active=True)
             row = (
                 connection.execute(
                     text(
-                        "SELECT run.status, run.deadline_at AS content_deadline, pins.provider "
+                        "SELECT run.status, run.deadline_at AS content_deadline, pins.provider, "
+                        "COALESCE(binding.revision, 0) AS credential_revision, "
+                        "binding.credential_id AS current_credential_id "
                         "FROM runtime_private.runs AS run "
                         "JOIN runtime_private.run_admission_pins AS pins USING (owner_id, run_id) "
+                        "LEFT JOIN runtime_private.run_credentials AS binding "
+                        "USING (owner_id, run_id) "
                         "WHERE run.owner_id=:owner AND run.run_id=:run "
                         "AND run.content_deleted_at IS NULL "
                         "AND run.content_expires_at > clock_timestamp() FOR UPDATE OF run"
@@ -175,12 +189,28 @@ class CredentialService:
                 raise CredentialError("credential_run_unavailable")
             run = dict(row)
             self._require_open_run(connection, run)
-            credential = self._lock_credential(connection, credential_id)
-            if credential["scope"] != CredentialScope.SAVED.value:
-                raise CredentialError("credential_unavailable")
-            self._bind_locked_run(
-                connection, run, run_id, CredentialProvider(run["provider"]), credential
-            )
+            if run["credential_revision"] != expected_revision:
+                if (
+                    isinstance(selection, UUID)
+                    and selection == run["current_credential_id"]
+                    and run["status"] != "waiting_credentials"
+                ):
+                    return
+                raise CredentialError("credential_binding_changed")
+            provider = CredentialProvider(run["provider"])
+            if isinstance(selection, UUID):
+                credential = self._lock_credential(connection, selection)
+                if credential["scope"] != CredentialScope.SAVED.value:
+                    raise CredentialError("credential_unavailable")
+            else:
+                identity = CredentialIdentity(
+                    uuid4(), self._principal.account_id, provider, CredentialScope.RUN, run_id
+                )
+                envelope = self._require_cipher().encrypt(identity, selection)
+                credential = self._insert_credential(
+                    connection, identity, envelope, run["content_deadline"]
+                )
+            self._bind_locked_run(connection, run, run_id, provider, credential, fence_resume=True)
 
     def bind_run_in_transaction(
         self,
@@ -216,6 +246,8 @@ class CredentialService:
         run_id: UUID,
         provider: CredentialProvider,
         credential: Mapping[str, Any],
+        *,
+        fence_resume: bool = False,
     ) -> None:
         self._require_usable(connection, credential, provider, run_id)
         credential_id: UUID = credential["credential_id"]
@@ -241,13 +273,14 @@ class CredentialService:
                 "(:owner, :run, :provider, :credential) ON CONFLICT (owner_id, run_id) "
                 "DO UPDATE SET credential_id=EXCLUDED.credential_id, "
                 "revision=run_credentials.revision + 1 "
-                "WHERE run_credentials.credential_id<>EXCLUDED.credential_id"
+                "WHERE run_credentials.credential_id<>EXCLUDED.credential_id OR :fence_resume"
             ),
             {
                 "owner": self._principal.account_id,
                 "run": run_id,
                 "provider": provider.value,
                 "credential": credential_id,
+                "fence_resume": fence_resume and run["status"] == "waiting_credentials",
             },
         )
         if run["status"] == "waiting_credentials":

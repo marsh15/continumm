@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import os
@@ -33,8 +34,9 @@ from continuum_api.runtime.admission import (
 )
 from continuum_api.runtime.approvals import RepositoryPublicationFacts
 from continuum_api.runtime.cancellation import CancellationService
-from continuum_api.runtime.persistence import Principal
+from continuum_api.runtime.persistence import Principal, RuntimeRepository
 from continuum_api.runtime.provider_credentials import CredentialService
+from continuum_api.settings import get_settings
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATABASE_NAME = "continuum_t36_test"
@@ -116,7 +118,7 @@ class SyntheticGitHub:
         )
 
 
-def test_admission_queue_replay_continuation_and_rls() -> None:
+def test_admission_queue_replay_continuation_and_rls(monkeypatch: pytest.MonkeyPatch) -> None:
     database_url = os.environ.get("CONTINUUM_T36_TEST_DATABASE_URL")
     if not database_url:
         pytest.skip(
@@ -236,7 +238,15 @@ def test_admission_queue_replay_continuation_and_rls() -> None:
         )
         _assert_idempotency_and_durable_request_replay(admin_engine, services, rejected[0][0])
         _assert_free_text_uses_request_identity(admin_engine, services, rejected[0][0])
-        _assert_console_run_controls(runtime_engine, admitted[1], admitted[2])
+        with monkeypatch.context() as configuration:
+            configuration.setenv(
+                "CONTINUUM_ENCRYPTION_KEY", base64.urlsafe_b64encode(b"k" * 32).decode()
+            )
+            get_settings.cache_clear()
+            try:
+                _assert_console_run_controls(runtime_engine, admitted[1], admitted[2])
+            finally:
+                get_settings.cache_clear()
 
         runtime_engine.dispose()
         runtime_engine = None
@@ -270,6 +280,7 @@ def _assert_console_run_controls(runtime_engine, admitted, other_admitted) -> No
         )
 
     good = save(credentials, CredentialProvider.OPENAI)
+    newer = save(credentials, CredentialProvider.OPENAI)
     wrong_provider = save(credentials, CredentialProvider.ANTHROPIC)
     other_key = save(other_credentials, CredentialProvider.OPENAI)
     app = create_app(
@@ -284,14 +295,15 @@ def _assert_console_run_controls(runtime_engine, admitted, other_admitted) -> No
         snapshot = client.get(path).json()
         assert snapshot["status"] == "waiting_credentials"
         assert snapshot["provider"] == "openai"
+        assert snapshot["credential_revision"] == 0
         assert client.post(f"{path}/cancel").status_code == 403
         assert client.post(f"{path}/credential", json={}).status_code == 403
         assert client.post(f"{other_path}/cancel", headers=headers).status_code == 404
 
-        def bind(key, *, target=path):
+        def bind(key, *, target=path, revision=0):
             return client.post(
                 f"{target}/credential",
-                json={"credential_id": str(key.credential_id)},
+                json={"credential_id": str(key.credential_id), "credential_revision": revision},
                 headers=headers,
             )
 
@@ -308,13 +320,47 @@ def _assert_console_run_controls(runtime_engine, admitted, other_admitted) -> No
             == 422
         )
         assert (
-            client.post(f"{path}/credential", content=b"x" * 1025, headers=headers).status_code
+            client.post(
+                f"{path}/credential", content=b"x" * (32 * 1024 + 1), headers=headers
+            ).status_code
             == 413
         )
         for _ in range(2):
             response = bind(good)
             assert response.status_code == 204 and response.content == b""
         assert client.get(path).json()["status"] == "queued"
+        assert client.get(path).json()["credential_revision"] == 1
+        assert bind(newer, revision=1).status_code == 204
+        stale = bind(good)
+        assert stale.status_code == 409 and stale.json()["code"] == "credential_binding_changed"
+        assert client.get(path).json()["credential_revision"] == 2
+
+        secret = "synthetic-key-for-this-run-only"
+        body = {"credential_revision": 2, "api_key": secret}
+        assert (
+            client.post(f"{other_path}/credential", json=body, headers=headers).status_code == 404
+        )
+        result = client.post(f"{path}/credential", json=body, headers=headers)
+        assert result.status_code == 204 and result.content == b""
+        assert client.post(f"{path}/credential", json=body, headers=headers).status_code == 409
+        assert client.get(path).json()["credential_revision"] == 3
+        with runtime_engine.begin() as connection:
+            RuntimeRepository(connection, principal)
+            stored = connection.execute(
+                text(
+                    "SELECT credential.scope, credential.scope_run_id, credential.ciphertext, "
+                    "binding.provider FROM runtime_private.run_credentials AS binding "
+                    "JOIN runtime_private.provider_credentials AS credential "
+                    "USING (owner_id, credential_id) WHERE binding.run_id=:run"
+                ),
+                {"run": run.run_id},
+            ).one()
+        assert (stored.scope, stored.scope_run_id, stored.provider) == ("run", run.run_id, "openai")
+        assert secret.encode() not in bytes(stored.ciphertext)
+        assert (
+            len([key for key in credentials.list_metadata() if key.scope is CredentialScope.RUN])
+            == 1
+        )
         for adopted in (False, True):
             response = client.post(f"{path}/cancel", headers=headers)
             assert response.status_code == 200
@@ -326,7 +372,8 @@ def _assert_console_run_controls(runtime_engine, admitted, other_admitted) -> No
         assert bind(good).status_code == 404
         assert client.get(path).json()["status"] == "cancelled"
         events = client.get(f"{path}/events").json()["events"]
-        assert [event["type"] for event in events].count("credential.bound") == 1
+        assert [event["type"] for event in events].count("credential.bound") == 3
+        assert not any(key.scope is CredentialScope.RUN for key in credentials.list_metadata())
         assert [event["type"] for event in events].count("run.cancelled") == 1
         assert client.delete(path, headers=headers).status_code == 202
         assert client.get(path).status_code == 404

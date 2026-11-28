@@ -360,11 +360,30 @@ export function revokeCredential(credentialId: string): Promise<void> {
   });
 }
 
-export function submitRun(source: RunSubmission, idempotencyKey: string): Promise<AdmissionResult> {
+export type AdmissionPreview = components["schemas"]["AdmissionPreview"];
+
+function isAdmissionPreview(value: unknown): value is AdmissionPreview {
+  if (!isRecord(value) || !isRecord(value.limits)) return false;
+  const limits = value.limits;
+  return typeof value.repository === "string" && typeof value.base_branch === "string" &&
+    typeof value.source_sha === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value.source_sha) &&
+    (value.profile_id === "python-pytest" || value.profile_id === "node-npm") &&
+    typeof value.profile_version === "string" && isRepositoryProvider(value.provider) &&
+    typeof value.model_id === "string" && typeof value.test_command === "string" &&
+    typeof value.preview_digest === "string" && /^[0-9a-f]{64}$/.test(value.preview_digest) &&
+    ["model_requests", "input_tokens", "output_tokens", "sandbox_seconds", "active_days", "retention_days_after_completion"]
+      .every((field) => typeof limits[field] === "number" && Number.isSafeInteger(limits[field]) && limits[field] > 0);
+}
+
+export function getAdmissionPreview(registrationId: number): Promise<AdmissionPreview> {
+  return requestJson(`/api/v1/runs/admission/preview?registration_id=${registrationId}`, isAdmissionPreview);
+}
+
+export function submitRun(source: RunSubmission, idempotencyKey: string, previewDigest: string): Promise<AdmissionResult> {
   return requestJson("/api/v1/runs", isAdmissionResult, undefined, {
     method: "POST",
     headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey, ...csrfHeaders() },
-    body: JSON.stringify({ source }),
+    body: JSON.stringify({ source, preview_digest: previewDigest }),
   });
 }
 
@@ -393,10 +412,9 @@ export function cancelRun(runId: string): Promise<CancellationReceipt> {
   });
 }
 
-export function replaceRunCredential(runId: string, credentialId: string): Promise<void> {
-  const request: paths["/api/v1/runs/{run_id}/credential"]["post"]["requestBody"]["content"]["application/json"] = {
-    credential_id: credentialId,
-  };
+type RunCredentialReplacement = paths["/api/v1/runs/{run_id}/credential"]["post"]["requestBody"]["content"]["application/json"];
+
+export function replaceRunCredential(runId: string, request: RunCredentialReplacement): Promise<void> {
   return requestNoContent(`/api/v1/runs/${encodeURIComponent(runId)}/credential`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...csrfHeaders() },
@@ -606,6 +624,8 @@ function isRunSnapshot(value: unknown): value is RunSnapshot {
     (value.content_expires_at === undefined || value.content_expires_at === null ||
       (typeof value.content_expires_at === "string" && Number.isFinite(Date.parse(value.content_expires_at)))) &&
     (value.provider == null || isRepositoryProvider(value.provider)) &&
+    (value.credential_revision == null || (typeof value.credential_revision === "number" &&
+      Number.isSafeInteger(value.credential_revision) && value.credential_revision >= 0)) &&
     (value.pull_request_url == null || typeof value.pull_request_url === "string") &&
     isDecimalSequence(value.event_watermark)
   );

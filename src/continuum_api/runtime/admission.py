@@ -24,16 +24,27 @@ from continuum_api.repositories.preflight import (
     RepositoryPreflightError,
 )
 from continuum_api.runtime.agent_context import AgentContextError, canonicalize_initial_context
+from continuum_api.runtime.agent_loop import (
+    ANTHROPIC_MODEL_ID,
+    MAX_AGENT_INPUT_TOKENS_PER_RUN,
+    MAX_AGENT_OUTPUT_TOKENS_PER_RUN,
+    MAX_AGENT_TURNS_PER_RUN,
+    OPENAI_MODEL_ID,
+)
 from continuum_api.runtime.approvals import RepositoryPublicationFacts
 from continuum_api.runtime.persistence import EventActor, Principal, ReplayPolicy, RuntimeRepository
 from continuum_api.runtime.provider_credentials import CredentialService
+from continuum_api.runtime.sandbox_allocations import MAX_RUN_SECONDS
+from continuum_api.sandbox.node_bootstrap_recipe import npm_test_argv
+from continuum_api.sandbox.python_bootstrap_recipe import pytest_argv
 
 _SHA = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
-_OPENAI_MODEL = "gpt-5.4-mini-2026-03-17"
-_ANTHROPIC_MODEL = "claude-sonnet-5-5"
 _ROUTE = "/api/v1/runs"
 _MAX_TASK_BYTES = 16_384
 _MAX_IDEMPOTENCY_KEY = 128
+_RUN_LIFETIME_DAYS = 7
+_CONTENT_RETENTION_DAYS = 7  # The run retention trigger applies this after terminal state.
+PREVIEW_DIGEST_PATTERN = r"^[0-9a-f]{64}$"
 
 
 class AdmissionError(RuntimeError):
@@ -56,6 +67,7 @@ class IssueSource(_StrictModel):
     request_id: UUID
     task: str = Field(min_length=1, max_length=_MAX_TASK_BYTES, repr=False)
     credential_id: UUID | None = None
+    use_run_scoped_key: bool = False
 
 
 class FreeTextSource(_StrictModel):
@@ -64,9 +76,32 @@ class FreeTextSource(_StrictModel):
     request_id: UUID
     task: str = Field(min_length=1, max_length=_MAX_TASK_BYTES, repr=False)
     credential_id: UUID | None = None
+    use_run_scoped_key: bool = False
 
 
 AdmissionSource = IssueSource | FreeTextSource
+
+
+class AdmissionPreviewLimits(_StrictModel):
+    model_requests: int
+    input_tokens: int
+    output_tokens: int
+    sandbox_seconds: int
+    active_days: int
+    retention_days_after_completion: int
+
+
+class AdmissionPreview(_StrictModel):
+    repository: str
+    base_branch: str
+    source_sha: str
+    profile_id: str
+    profile_version: str
+    provider: str
+    model_id: str
+    test_command: str
+    limits: AdmissionPreviewLimits
+    preview_digest: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,10 +172,27 @@ class AdmissionService:
         self._credentials = credentials
         self._enabled = enabled
 
-    async def admit(self, source: AdmissionSource, idempotency_key: str) -> AdmissionResult:
+    async def preview(self, registration_id: int) -> AdmissionPreview:
+        """Show the current authorized admission inputs without reserving work."""
+        if self._enabled is not True:
+            raise AdmissionError("public_admission_disabled")
+        snapshot = await asyncio.to_thread(self._registration, registration_id)
+        facts = await self._current_facts(snapshot)
+        receipt = _validate_receipt(snapshot, facts)
+        return _admission_preview(snapshot, facts, receipt)
+
+    async def admit(
+        self,
+        source: AdmissionSource,
+        idempotency_key: str,
+        *,
+        preview_digest: str | None = None,
+    ) -> AdmissionResult:
         if self._enabled is not True:
             raise AdmissionError("public_admission_disabled")
         if not isinstance(source, (IssueSource, FreeTextSource)):
+            raise AdmissionError("admission_source_invalid")
+        if source.use_run_scoped_key and source.credential_id is not None:
             raise AdmissionError("admission_source_invalid")
         key_hash = _key_hash(idempotency_key)
         try:
@@ -153,7 +205,12 @@ class AdmissionService:
             canonicalize_initial_context({"task": source.task})
         except AgentContextError:
             raise AdmissionError("admission_task_invalid") from None
-        request_digest = _request_digest(source)
+        if preview_digest is not None and (
+            not isinstance(preview_digest, str)
+            or re.fullmatch(PREVIEW_DIGEST_PATTERN, preview_digest) is None
+        ):
+            raise AdmissionError("admission_source_invalid")
+        request_digest = _request_digest(source, preview_digest=preview_digest)
         content_digest = _content_digest(source)
 
         early = await asyncio.to_thread(
@@ -179,6 +236,7 @@ class AdmissionService:
                 receipt=receipt,
                 issue_snapshot=issue_snapshot,
                 continuation=None,
+                preview_digest=preview_digest,
             )
         except AdmissionError:
             raise
@@ -646,6 +704,7 @@ class AdmissionService:
         issue_snapshot: dict[str, Any] | None,
         continuation: Mapping[str, Any] | None,
         github_command_identity: tuple[int, int, int] | None = None,
+        preview_digest: str | None = None,
     ) -> AdmissionResult:
         owner_id = self._principal.account_id
         try:
@@ -738,10 +797,22 @@ class AdmissionService:
                 if prior is not None:
                     return prior
 
+                if preview_digest is not None and (
+                    _admission_preview(current, facts, receipt).preview_digest != preview_digest
+                ):
+                    raise AdmissionError("admission_preview_stale")
+
                 existing = self._existing_submission(
                     connection, source, request_digest, current.repository_id
                 )
                 if existing is not None:
+                    if preview_digest is not None and (
+                        existing["defaults_version"] != current.defaults_version
+                        or existing["base_branch"] != facts.default_branch
+                        or existing["source_sha"] != receipt.commit_sha
+                        or existing["source_tree_sha"] != receipt.tree_sha
+                    ):
+                        raise AdmissionError("active_issue_input_conflict")
                     result = _admission_result(existing, replayed=True)
                     if continuation is not None:
                         self._claim_continuation(connection, continuation["continuation_id"])
@@ -754,7 +825,12 @@ class AdmissionService:
                     raise AdmissionError("repository_provider_default_required")
                 provider = CredentialProvider(current.provider)
                 requested_credential = source.credential_id
-                credential_id = requested_credential or current.credential_id
+                credential_id = (
+                    None
+                    if isinstance(source, (IssueSource, FreeTextSource))
+                    and source.use_run_scoped_key
+                    else requested_credential or current.credential_id
+                )
                 credential_ready = self._credential_ready(
                     connection, credential_id, provider, explicit=requested_credential is not None
                 )
@@ -772,7 +848,7 @@ class AdmissionService:
                 ).scalar_one():
                     raise AdmissionError("admission_operator_stop")
                 model_id = (
-                    _OPENAI_MODEL if provider is CredentialProvider.OPENAI else _ANTHROPIC_MODEL
+                    OPENAI_MODEL_ID if provider is CredentialProvider.OPENAI else ANTHROPIC_MODEL_ID
                 )
                 status = "queued" if credential_ready else "waiting_credentials"
                 run_id = uuid4()
@@ -786,7 +862,8 @@ class AdmissionService:
                             "model_tool_schema_sha256) "
                             "SELECT :run, :owner, :repo, :issue, :status, "
                             "admission_time.created_at, "
-                            "admission_time.created_at+interval '7 days', NULL, NULL, NULL "
+                            "admission_time.created_at+make_interval(days => :active_days), "
+                            "NULL, NULL, NULL "
                             "FROM admission_time "
                             "RETURNING run_id, status, created_at, deadline_at"
                         ),
@@ -798,6 +875,7 @@ class AdmissionService:
                             if isinstance(source, FreeTextSource)
                             else source.issue_number,
                             "status": status,
+                            "active_days": _RUN_LIFETIME_DAYS,
                         },
                     )
                     .mappings()
@@ -1060,7 +1138,8 @@ class AdmissionService:
                 text(
                     "SELECT run.run_id, run.status, run.created_at, run.deadline_at, "
                     "pins.profile_id, pins.profile_version, pins.provider, pins.model_id, "
-                    "pins.source_sha, "
+                    "pins.defaults_version, pins.base_branch, pins.source_sha, "
+                    "pins.source_tree_sha, "
                     "(SELECT binding.credential_id FROM runtime_private.run_credentials AS binding "
                     "WHERE binding.owner_id=run.owner_id AND binding.run_id=run.run_id) "
                     "AS credential_id, "
@@ -1088,7 +1167,8 @@ class AdmissionService:
                 text(
                     "SELECT run.run_id, run.status, run.created_at, run.deadline_at, "
                     "pins.profile_id, pins.profile_version, pins.provider, pins.model_id, "
-                    "pins.source_sha, "
+                    "pins.defaults_version, pins.base_branch, pins.source_sha, "
+                    "pins.source_tree_sha, "
                     "(SELECT binding.credential_id FROM runtime_private.run_credentials AS binding "
                     "WHERE binding.owner_id=run.owner_id AND binding.run_id=run.run_id) "
                     "AS credential_id, "
@@ -1259,6 +1339,54 @@ def _validate_fresh_facts(facts: object, registration: _RegistrationSnapshot) ->
         raise AdmissionError("github_authorization_invalid")
 
 
+def _admission_preview(
+    registration: _RegistrationSnapshot,
+    facts: RepositoryPublicationFacts,
+    receipt: EligibilityReceipt,
+) -> AdmissionPreview:
+    assert registration.provider in {"openai", "anthropic"}
+    limits = AdmissionPreviewLimits(
+        model_requests=MAX_AGENT_TURNS_PER_RUN,
+        input_tokens=MAX_AGENT_INPUT_TOKENS_PER_RUN,
+        output_tokens=MAX_AGENT_OUTPUT_TOKENS_PER_RUN,
+        sandbox_seconds=MAX_RUN_SECONDS,
+        active_days=_RUN_LIFETIME_DAYS,
+        retention_days_after_completion=_CONTENT_RETENTION_DAYS,
+    )
+    profile = registration.profile_id
+    command = (
+        ("python", *pytest_argv()[1:])
+        if profile == "python-pytest"
+        else ("npm", *npm_test_argv()[2:])
+    )
+    preview = AdmissionPreview(
+        repository=f"{facts.owner}/{facts.name}",
+        base_branch=facts.default_branch,
+        source_sha=receipt.commit_sha,
+        profile_id=profile,
+        profile_version=registration.profile_version,
+        provider=registration.provider,
+        model_id=OPENAI_MODEL_ID if registration.provider == "openai" else ANTHROPIC_MODEL_ID,
+        test_command=" ".join(command),
+        limits=limits,
+        preview_digest="",
+    )
+    observed = {
+        **preview.model_dump(exclude={"preview_digest"}),
+        "version": 1,
+        "github_user_id": registration.github_user_id,
+        "repository_id": registration.repository_id,
+        "registration_id": registration.registration_id,
+        "defaults_version": registration.defaults_version,
+        "credential_id": str(registration.credential_id) if registration.credential_id else None,
+        "source_tree_sha": receipt.tree_sha,
+    }
+    digest = hashlib.sha256(
+        json.dumps(observed, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return preview.model_copy(update={"preview_digest": digest})
+
+
 def _key_hash(value: str) -> bytes:
     if not isinstance(value, str) or not 16 <= len(value) <= _MAX_IDEMPOTENCY_KEY:
         raise AdmissionError("idempotency_key_invalid")
@@ -1271,9 +1399,20 @@ def _key_hash(value: str) -> bytes:
     return hashlib.sha256(encoded).digest()
 
 
-def _request_digest(source: AdmissionSource) -> bytes:
+def _source_payload(source: AdmissionSource) -> dict[str, Any]:
+    values = source.model_dump(mode="json")
+    # Keep hashes from before this option stable so committed requests still replay.
+    if not source.use_run_scoped_key:
+        values.pop("use_run_scoped_key")
+    return values
+
+
+def _request_digest(source: AdmissionSource, *, preview_digest: str | None = None) -> bytes:
+    values = _source_payload(source)
+    if preview_digest is not None:
+        values["preview_digest"] = preview_digest
     raw = json.dumps(
-        source.model_dump(mode="json"),
+        values,
         sort_keys=True,
         ensure_ascii=False,
         separators=(",", ":"),
@@ -1283,7 +1422,7 @@ def _request_digest(source: AdmissionSource) -> bytes:
 
 
 def _content_digest(source: AdmissionSource) -> bytes:
-    values = source.model_dump(mode="json")
+    values = _source_payload(source)
     values.pop("request_id", None)
     raw = json.dumps(
         values, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False

@@ -69,6 +69,7 @@ class RunSnapshotResponse(BaseModel):
     event_watermark: str
     content_expires_at: datetime | None = None
     provider: Literal["openai", "anthropic"] | None = None
+    credential_revision: int | None = None
     pull_request_url: str | None = None
 
 
@@ -272,20 +273,34 @@ def read_run_snapshot(
                 return None
             identity = {"owner": principal.account_id, "run": run_id}
             provider: Literal["openai", "anthropic"] | None = None
+            credential_revision: int | None = None
             pull_request_url: str | None = None
-            if run.status is RunStatus.WAITING_CREDENTIALS:
-                stored_provider = connection.execute(
+            if run.status in {
+                RunStatus.QUEUED,
+                RunStatus.RUNNING,
+                RunStatus.WAITING_APPROVAL,
+                RunStatus.WAITING_CREDENTIALS,
+                RunStatus.WAITING_CAPACITY,
+                RunStatus.NEEDS_ATTENTION,
+            } and connection.scalar(
+                text("SELECT to_regclass('runtime_private.run_admission_pins') IS NOT NULL")
+            ):
+                credential_pin = connection.execute(
                     text(
-                        "SELECT payload->>'provider' FROM runtime_private.events "
-                        "WHERE owner_id=:owner AND run_id=:run "
-                        "AND sequence=1 AND event_type='run.admitted'"
+                        "SELECT pins.provider, COALESCE(binding.revision, 0) "
+                        "FROM runtime_private.run_admission_pins AS pins "
+                        "LEFT JOIN runtime_private.run_credentials AS binding "
+                        "USING (owner_id, run_id) "
+                        "WHERE pins.owner_id=:owner AND pins.run_id=:run"
                     ),
                     identity,
-                ).scalar_one_or_none()
-                if stored_provider == CredentialProvider.OPENAI:
-                    provider = "openai"
-                elif stored_provider == CredentialProvider.ANTHROPIC:
-                    provider = "anthropic"
+                ).one_or_none()
+                if credential_pin is not None:
+                    if credential_pin[0] == CredentialProvider.OPENAI:
+                        provider = "openai"
+                    elif credential_pin[0] == CredentialProvider.ANTHROPIC:
+                        provider = "anthropic"
+                    credential_revision = credential_pin[1]
             elif run.status is RunStatus.SUCCEEDED and connection.scalar(
                 text(
                     "SELECT to_regclass('runtime_private.external_operation_observations') "
@@ -318,6 +333,7 @@ def read_run_snapshot(
                 content_expires_at=run.content_expires_at,
                 event_watermark=str(run.event_watermark),
                 provider=provider,
+                credential_revision=credential_revision,
                 pull_request_url=pull_request_url,
             )
 

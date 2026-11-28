@@ -9,12 +9,14 @@ from datetime import datetime
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from continuum_api.api_models import ErrorResponse
 from continuum_api.runtime.admission import (
+    PREVIEW_DIGEST_PATTERN,
     AdmissionError,
+    AdmissionPreview,
     AdmissionResult,
     AdmissionService,
     FreeTextSource,
@@ -35,6 +37,7 @@ class _StrictModel(BaseModel):
 
 class _RequestModel(_StrictModel):
     source: Annotated[IssueSource | FreeTextSource, Field(discriminator="kind")]
+    preview_digest: str | None = Field(default=None, pattern=PREVIEW_DIGEST_PATTERN)
 
 
 class AdmissionResponse(_StrictModel):
@@ -159,6 +162,7 @@ def _status(code: str) -> int:
     }:
         return 422
     if code in {
+        "admission_preview_stale",
         "idempotency_key_conflict",
         "submission_request_id_conflict",
         "repository_defaults_changed",
@@ -210,6 +214,26 @@ def create_admission_router(
         if allowed is not True:
             raise HTTPException(403, "csrf_failed")
 
+    @router.get(
+        "/admission/preview",
+        response_model=AdmissionPreview,
+        responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422, 503)},
+    )
+    async def preview_run(
+        request: Request,
+        response: Response,
+        registration_id: Annotated[int, Query(gt=0, le=9_223_372_036_854_775_807)],
+        principal: Principal = Depends(authenticated_principal),  # noqa: B008
+    ) -> AdmissionPreview:
+        if get_settings().enable_public_admission is not True:
+            raise HTTPException(503, "public_admission_disabled")
+        try:
+            result = await service_factory(request, principal).preview(registration_id)
+        except AdmissionError as error:
+            raise HTTPException(_status(error.code), error.code) from None
+        response.headers["Cache-Control"] = "private, no-store"
+        return result
+
     @router.post(
         "",
         status_code=202,
@@ -251,7 +275,13 @@ def create_admission_router(
             raise HTTPException(400, "idempotency_key_invalid")
         body = await _read_body(request)
         try:
-            result = await service_factory(request, principal).admit(body.source, idempotency_key)
+            service = service_factory(request, principal)
+            if body.preview_digest is None:
+                result = await service.admit(body.source, idempotency_key)
+            else:
+                result = await service.admit(
+                    body.source, idempotency_key, preview_digest=body.preview_digest
+                )
         except AdmissionError as error:
             raise HTTPException(_status(error.code), error.code) from None
         response.headers["Cache-Control"] = "private, no-store"

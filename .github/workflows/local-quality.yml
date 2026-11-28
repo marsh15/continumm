@@ -70,6 +70,7 @@ jobs:
         run: |
           uv run --locked --python 3.13 python scripts/run_tests.py -q \
             tests/integration/test_admission.py \
+            tests/integration/test_admission_preview.py \
             tests/integration/test_publication_completion.py \
             tests/integration/test_wake_worker_pg.py \
             tests/integration/test_wake_worker_process.py \

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
 import {
+  ApiError,
   cancelRun,
   deleteRun,
   getRepositoryCredentials,
@@ -18,6 +19,7 @@ import {
 } from "../api/client";
 import { mergeBySequence } from "../api/sequence";
 import { ErrorDisplay } from "./ErrorDisplay";
+import { RunArtifactDownloads } from "./RunArtifactDownloads";
 import {
   runEventPagesQueryKey,
   runSnapshotQueryKey,
@@ -392,20 +394,35 @@ function CancelRunSection({ runId, refresh }: { runId: string; refresh: () => Pr
   );
 }
 
-function RunCredentialSection({ runId, provider, refresh }: {
+function RunCredentialSection({ runId, provider, credentialRevision, refresh }: {
   runId: string;
   provider: RunSnapshot["provider"];
+  credentialRevision: number | null;
   refresh: () => Promise<void>;
 }) {
   const [credentialId, setCredentialId] = useState("");
+  const runKeyInput = useRef<HTMLInputElement>(null);
   const credentials = useQuery({
     queryKey: ["repository-credentials"],
     queryFn: ({ signal }) => getRepositoryCredentials(signal),
     retry: false,
   });
   const mutation = useMutation({
-    mutationFn: (id: string) => replaceRunCredential(runId, id),
+    mutationFn: (id: string | null) => {
+      if (credentialRevision === null) throw new Error("Credential revision unavailable");
+      if (id !== null) {
+        return replaceRunCredential(runId, { credential_id: id, credential_revision: credentialRevision });
+      }
+      const input = runKeyInput.current;
+      if (!input?.value) throw new Error("Provider key required");
+      const apiKey = input.value;
+      input.value = "";
+      return replaceRunCredential(runId, { api_key: apiKey, credential_revision: credentialRevision });
+    },
     onSuccess: refresh,
+    onError: (error) => {
+      if (error instanceof ApiError && error.body.code === "credential_binding_changed") return refresh();
+    },
   });
   const providerName = provider === "openai" ? "OpenAI" : provider === "anthropic" ? "Anthropic" : null;
   const matching = credentials.data?.credentials.filter((credential) => (
@@ -413,6 +430,7 @@ function RunCredentialSection({ runId, provider, refresh }: {
     (!credential.expires_at || Date.parse(credential.expires_at) > Date.now())
   )) ?? [];
   const selected = matching.find((credential) => credential.credential_id === credentialId);
+  const disabled = credentialRevision === null || mutation.isPending;
 
   return (
     <section className="run-delete-section" aria-labelledby="run-credential-heading">
@@ -434,14 +452,14 @@ function RunCredentialSection({ runId, provider, refresh }: {
       {credentials.isSuccess && matching.length > 0 ? (
         <form className="repository-register-form" onSubmit={(event) => {
           event.preventDefault();
-          if (selected && !mutation.isPending) mutation.mutate(selected.credential_id);
+          if (selected && !disabled) mutation.mutate(selected.credential_id);
         }}>
           <div className="field-group">
             <label htmlFor="run-credential">Saved API key</label>
             <select id="run-credential" value={selected?.credential_id ?? ""} onChange={(event) => {
               mutation.reset();
               setCredentialId(event.target.value);
-            }} disabled={mutation.isPending}>
+            }} disabled={disabled}>
               <option value="">Choose a saved key</option>
               {matching.map((credential) => (
                 <option key={credential.credential_id} value={credential.credential_id}>
@@ -450,11 +468,26 @@ function RunCredentialSection({ runId, provider, refresh }: {
               ))}
             </select>
           </div>
-          <button className="text-button" type="submit" disabled={!selected || mutation.isPending}>
-            {mutation.isPending ? "Resuming…" : "Resume run"}
+          <button className="text-button" type="submit" disabled={!selected || disabled}>
+            {mutation.isPending && mutation.variables !== null ? "Resuming…" : "Resume run"}
           </button>
         </form>
       ) : null}
+      <form className="repository-register-form" onSubmit={(event) => {
+        event.preventDefault();
+        if (!disabled) mutation.mutate(null);
+      }}>
+        <div className="field-group">
+          <label htmlFor="run-scoped-key">API key for this run only</label>
+          <input id="run-scoped-key" type="password" ref={runKeyInput} required maxLength={4096}
+            autoComplete="off" spellCheck={false} disabled={disabled} aria-describedby="run-scoped-key-help" />
+          <p id="run-scoped-key-help" className="timeline-message">This key expires with the run and is excluded from saved keys.</p>
+        </div>
+        <button className="text-button" type="submit" disabled={disabled}>
+          {mutation.isPending && mutation.variables === null ? "Resuming…" : "Use key for this run"}
+        </button>
+      </form>
+      {credentialRevision === null ? <p className="timeline-message" role="status">Credential replacement is unavailable for this run.</p> : null}
       {mutation.isError ? <ErrorDisplay error={mutation.error} title="Could not resume run" /> : null}
     </section>
   );
@@ -617,9 +650,11 @@ function RunDetailForRun({ runId }: { runId: string }) {
       </section>
 
       {snapshot.status === "waiting_credentials" ? (
-        <RunCredentialSection runId={runId} provider={snapshot.provider} refresh={refreshRun} />
+        <RunCredentialSection key={snapshot.credential_revision ?? "unknown"} runId={runId} provider={snapshot.provider}
+          credentialRevision={snapshot.credential_revision ?? null} refresh={refreshRun} />
       ) : null}
       {!terminal ? <CancelRunSection runId={runId} refresh={refreshRun} /> : null}
+      {snapshot.status === "succeeded" ? <RunArtifactDownloads runId={runId} /> : null}
 
       <ExternalEffectsSection runId={runId} />
 

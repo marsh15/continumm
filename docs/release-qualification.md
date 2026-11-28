@@ -22,15 +22,18 @@ Follow-up verification of clean commit `743b3e1` passed all five demo cases with
 `tested_source_reproducible=true`. The [clean local evidence](evidence/local-foundation-20261121.md)
 records the complete checks and their limits.
 
-The local-quality GitHub Actions workflow is new and has not yet run on GitHub.
-It now creates a disposable runner-local PostgreSQL 17 service and exact-name
-test databases for the demonstration and pending-approval rejection check.
-It uses no hosted credentials and does not replace deployed qualification.
+The [first Local quality run](https://github.com/marsh15/continumm/actions/runs/45924104070)
+passed on 27 November 2026 for commit `d3daf4e`. GitHub Actions verified the build,
+Chromium console tests, local demo and owner controls against a disposable
+runner-local PostgreSQL 17 service. Deployed qualification uses separate evidence.
 
 Status on 20 October 2026: **BLOCKED / NOT RUN**. Public admission remains off.
 The owner deferred T34's live demonstration until service setup is available.
 A local configuration-presence check found no runtime database, GitHub App ID/key,
 or Supabase URL/key. No secret values were inspected or recorded.
+
+On 28 November 2026 the owner confirmed that an isolated hosted qualification
+environment is unavailable. The hosted gates below remain open.
 
 Local tests, rendered screenshots, fixture evaluations and queue benchmarks do
 not qualify a deployed release. The following must run against the actual

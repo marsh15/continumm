@@ -3,6 +3,27 @@
 The canonical scope is [plan.md](plan.md); acceptance criteria remain in
 [todo.md](todo.md). The older blueprint is historical.
 
+## 28 November 2026 — console release gaps closed locally
+
+- Credential replacement compares the observed binding revision under the owner
+  lock. A retry of key A after replacement with key B returns a conflict and keeps
+  key B selected. A key for an individual run is encrypted and bound atomically,
+  stays out of the saved-key list, and is erased when the run ends. Owners can
+  choose this flow even when the repository has a saved default.
+- The task form shows the authorized branch, revision, test command, provider,
+  limits and retention before submitting. The admission transaction checks the
+  preview digest against the committed pins. A retry can recover the original
+  committed run. Older API clients can still omit the preview field.
+- The run page can download the approved patch and typed validation evidence
+  after confirmed publication. Downloads verify current repository access,
+  owner scope, retention, and the approved artifact binding. Tests cover the
+  authorization and deletion boundaries and apply an exported patch with Git.
+- Verification passed 16 focused backend tests, 47 console tests, 31 Edge tests,
+  14 Chromium tests and 12 deterministic evaluation fixtures. The Python package
+  and frontend built successfully.
+- No hosted qualification environment is available. Public admission remains off
+  pending deployed integration evidence and release approval.
+
 ## 26–27 November 2026 — local completion audit
 
 - The console now submits tasks with or without a GitHub issue, offers account
@@ -27,7 +48,8 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
 - `make check` passed with 957 backend tests, 222 opt-in database or benchmark
   skips, 44 console tests, and 31 Edge tests. A separate run with all PostgreSQL 17
   fixture databases and the benchmark enabled passed all 1,179 backend tests.
-  The expanded GitHub Actions workflow still needs its first hosted run.
+  The first [GitHub Actions run](https://github.com/marsh15/continumm/actions/runs/45924104070)
+  passed all steps for commit `d3daf4e` on 27 November 2026.
 - Remaining release work includes hosted integration and live qualification,
   browser entry for run-scoped provider keys, and authorized artifact downloads
   after publication. Public admission remains disabled. See the [completion
