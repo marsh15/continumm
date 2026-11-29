@@ -45,6 +45,40 @@ function splitDiff(text: string, paths: string[]): DiffFile[] {
   });
 }
 
+type DiffLineKind = "file" | "meta" | "hunk" | "add" | "del" | "context";
+
+function classifyDiff(text: string): Array<{ kind: DiffLineKind; text: string; gutter: string }> {
+  let oldLine = 0;
+  let newLine = 0;
+  const pad = (value: number | "") => String(value).padStart(4, " ");
+  const lines = text.endsWith("\n") ? text.slice(0, -1).split("\n") : text.split("\n");
+  return lines.map((line) => {
+    if (line.startsWith("diff --git ")) return { kind: "file", text: line, gutter: "" };
+    if (/^(index |--- |\+\+\+ |new file|deleted file|similarity|rename |old mode|new mode)/.test(line)) {
+      return { kind: "meta", text: line, gutter: "" };
+    }
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+    if (hunk) {
+      oldLine = Number(hunk[1]);
+      newLine = Number(hunk[2]);
+      return { kind: "hunk", text: line, gutter: "" };
+    }
+    if (line.startsWith("+")) return { kind: "add", text: line, gutter: `${pad("")} ${pad(newLine++)}` };
+    if (line.startsWith("-")) return { kind: "del", text: line, gutter: `${pad(oldLine++)} ${pad("")}` };
+    if (oldLine === 0 && newLine === 0) return { kind: "context", text: line, gutter: "" };
+    return { kind: "context", text: line, gutter: `${pad(oldLine++)} ${pad(newLine++)}` };
+  });
+}
+
+function DiffLines({ text }: { text: string }) {
+  const lines = useMemo(() => classifyDiff(text), [text]);
+  return (
+    <pre className="diff-lines"><code>{lines.map((line, index) => (
+      <span key={index} className={`diff-line diff-${line.kind}`} data-gutter={line.gutter}>{line.text}{"\n"}</span>
+    ))}</code></pre>
+  );
+}
+
 function PhaseEvidence({ title, phase }: { title: string; phase: ReviewPhaseEvidence }) {
   return (
     <section className="review-phase" aria-label={`${title} evidence`}>
@@ -229,6 +263,13 @@ function ReviewForRun({ runId }: { runId: string }) {
 
   return (
     <main id="main-content" tabIndex={-1} className="page-shell review-page">
+      <nav className="breadcrumb" aria-label="Breadcrumb">
+        <Link to="/runs">Tasks</Link>
+        <span aria-hidden="true">/</span>
+        <Link to={`/runs/${encodeURIComponent(runId)}`}><code>{review.run_id.slice(0, 8)}</code></Link>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">Review</span>
+      </nav>
       <div className="review-page-heading">
         <div><h1>Review the proposed changes</h1><p className="page-meta">Candidate review · {revisionLabel}</p></div>
         <div className="review-heading-links">
@@ -250,7 +291,7 @@ function ReviewForRun({ runId }: { runId: string }) {
             ))}
           </nav>
           <div className="review-diff-view" role="region" aria-label={selectedPath ? `Diff for ${selectedPath}` : "Candidate diff"} tabIndex={0}>
-            {outputForFile ? <pre><code>{outputForFile}</code></pre> : <p className="review-muted">No diff text is available.</p>}
+            {outputForFile ? <DiffLines text={outputForFile} /> : <p className="review-muted">No diff text is available.</p>}
           </div>
         </div>
       </section>

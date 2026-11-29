@@ -25,8 +25,14 @@ function FoundationPage() {
     refetchInterval: 30_000,
   });
 
+  const summary = live.isError || ready.isError
+    ? { tone: "negative", text: "A service check is failing" }
+    : live.isPending || ready.isPending
+      ? { tone: "pending", text: "Running service checks" }
+      : { tone: "positive", text: "Process and database checks passing" };
+
   return (
-    <main id="main-content" tabIndex={-1} className="page-shell">
+    <main id="main-content" tabIndex={-1} className="page-shell status-page">
       <section className="intro" aria-labelledby="page-title">
         <h1 id="page-title">The foundation is taking shape.</h1>
         <p className="intro-copy">
@@ -41,12 +47,18 @@ function FoundationPage() {
 
       <section className="status-section" aria-labelledby="status-title">
         <div className="section-heading">
-          <h2 id="status-title">Live checks</h2>
+          <div className="status-summary">
+            <h2 id="status-title">Live checks</h2>
+            <p className={`status-summary-line tone-${summary.tone}`} aria-live="polite">
+              <span className="status-summary-dot" aria-hidden="true" />
+              {summary.text}
+            </p>
+          </div>
           <span className="refresh-note">Refreshes every 30 seconds</span>
         </div>
         <div className="checks-grid">
-          <ServiceCheck label="Process" query={live} />
-          <ServiceCheck label="Readiness" query={ready} />
+          <ServiceCheck label="Process" endpoint="GET /health/live" query={live} />
+          <ServiceCheck label="Readiness" endpoint="GET /health/ready" query={ready} />
         </div>
         <p className="checks-note">Readiness checks database connectivity; it does not mean task submission or publication is available.</p>
       </section>

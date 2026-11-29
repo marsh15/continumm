@@ -167,7 +167,7 @@ function NewTaskForm({
   }
 
   return (
-    <section className="repository-register-section" aria-labelledby="new-task-title">
+    <section className="repository-register-section task-composer" aria-labelledby="new-task-title">
       <div className="repository-section-heading">
         <div><h2 id="new-task-title">Submit a task</h2></div>
       </div>
@@ -318,13 +318,19 @@ export function RunsPage() {
               <p className="repository-message">No tasks yet. Submit one above.</p>
             ) : null}
             {runsQuery.data && runsQuery.data.runs.length > 0 ? (
-              <ul className="repository-list" aria-label="Recent tasks">
+              <ul className="repository-list run-ledger" aria-label="Recent tasks">
+                <li className="run-ledger-header" aria-hidden="true">
+                  <span>Task</span><span>Status</span><span>Created</span><span />
+                </li>
                 {runsQuery.data.runs.map((run) => (
                   <li key={run.run_id} className="run-list-item">
-                    <Link to={`/runs/${run.run_id}`}>{run.repository ?? "Repository unavailable"}{run.issue_number ? ` #${run.issue_number}` : ""}</Link>
+                    <span className="run-ledger-name">
+                      <Link to={`/runs/${run.run_id}`}>{run.repository ?? "Repository unavailable"}{run.issue_number ? ` #${run.issue_number}` : ""}</Link>
+                      <code className="run-ledger-id">{run.run_id.slice(0, 8)}</code>
+                    </span>
                     <span className={`run-status run-status-${statusTone(run.status)}`}>{humanize(run.status)}</span>
                     <time dateTime={run.created_at}>{formatTimestamp(run.created_at)}</time>
-                    {run.status === "waiting_approval" ? <Link to={`/runs/${run.run_id}/review`}>Review</Link> : null}
+                    {run.status === "waiting_approval" ? <Link className="run-ledger-action" to={`/runs/${run.run_id}/review`}>Review</Link> : <span />}
                   </li>
                 ))}
               </ul>

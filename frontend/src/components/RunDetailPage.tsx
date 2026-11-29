@@ -220,6 +220,8 @@ export function statusTone(status: RunSnapshot["status"]): string {
   return "active";
 }
 
+const humanizedEventValues = new Set(["status", "target_run_status", "failure_class", "replay_policy"]);
+
 function RunTimelineEvent({ event }: { event: RunEvent }) {
   const details = Object.entries(event.data).filter(([, value]) =>
     ["string", "number", "boolean"].includes(typeof value),
@@ -248,6 +250,8 @@ function RunTimelineEvent({ event }: { event: RunEvent }) {
                     <code>{value}</code>
                   ) : typeof value === "boolean" ? (
                     value ? "Yes" : "No"
+                  ) : typeof value === "string" && humanizedEventValues.has(key) ? (
+                    humanize(value)
                   ) : (
                     String(value)
                   )}
@@ -578,6 +582,11 @@ function RunDetailForRun({ runId }: { runId: string }) {
 
   return (
     <main id="main-content" tabIndex={-1} className="page-shell run-page">
+      <nav className="breadcrumb" aria-label="Breadcrumb">
+        <Link to="/runs">Tasks</Link>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page"><code>{snapshot.run_id.slice(0, 8)}</code></span>
+      </nav>
       <div className="run-page-heading">
         <div>
           <h1>Current run</h1>
@@ -589,7 +598,6 @@ function RunDetailForRun({ runId }: { runId: string }) {
           {snapshot.status === "succeeded" && snapshot.pull_request_url && githubPullRequestUrl.test(snapshot.pull_request_url) ? (
             <a href={snapshot.pull_request_url} className="review-route-link" target="_blank" rel="noreferrer">Open published pull request</a>
           ) : null}
-          <Link to="/" className="text-link">Service status</Link>
         </div>
       </div>
 
@@ -648,12 +656,7 @@ function RunDetailForRun({ runId }: { runId: string }) {
         <RunCredentialSection key={snapshot.credential_revision ?? "unknown"} runId={runId} provider={snapshot.provider}
           credentialRevision={snapshot.credential_revision ?? null} refresh={refreshRun} />
       ) : null}
-      {!terminal ? <CancelRunSection runId={runId} refresh={refreshRun} /> : null}
       {snapshot.status === "succeeded" ? <RunArtifactDownloads runId={runId} /> : null}
-
-      <ExternalEffectsSection runId={runId} />
-
-      <DeleteRunSection runId={runId} />
 
       <section className="timeline-section" aria-labelledby="event-history-heading">
         <div className="run-section-heading timeline-section-heading">
@@ -722,6 +725,11 @@ function RunDetailForRun({ runId }: { runId: string }) {
           <p className="visually-hidden" role="status">Loading the next event page…</p>
         ) : null}
       </section>
+
+      <ExternalEffectsSection runId={runId} />
+
+      {!terminal ? <CancelRunSection runId={runId} refresh={refreshRun} /> : null}
+      <DeleteRunSection runId={runId} />
     </main>
   );
 }

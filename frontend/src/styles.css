@@ -6,7 +6,8 @@
 
 :root {
   color-scheme: light;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Inter, ui-sans-serif, system-ui, sans-serif;
+  font-family: "Instrument Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: "ss01", "cv11";
   font-size: 14px;
   line-height: 1.5;
   color: var(--ink);
@@ -2816,8 +2817,10 @@ main:focus-visible {
 .app-main .text-button:active:not(:disabled),
 .app-main .decision-secondary:active:not(:disabled),
 .app-main .decision-primary:active:not(:disabled),
-.app-main .decision-danger:active:not(:disabled) {
-  transform: translateY(0.5px) scale(0.99);
+.app-main .decision-danger:active:not(:disabled),
+.session-link:active,
+.session-signout:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 .app-main button:focus-visible,
@@ -3391,6 +3394,532 @@ main:focus-visible {
 @media (max-width: 860px) {
   .app-frame {
     background: none;
+  }
+}
+
+/* Round two: identity, information architecture and detail --------------- */
+
+/* Instrument Sans carries slightly wider letterforms; tighten display sizes. */
+.app-main h1 {
+  font-weight: 600;
+  letter-spacing: -0.028em;
+}
+
+.app-main h2 {
+  font-weight: 600;
+}
+
+.brand-name {
+  font-weight: 640;
+  letter-spacing: -0.03em;
+}
+
+/* Breadcrumb: real navigation, not a label above the heading. */
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: clamp(28px, 5vh, 44px);
+  margin-bottom: 14px;
+  color: var(--quiet);
+  font-size: 13px;
+}
+
+.breadcrumb a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.breadcrumb a:hover {
+  color: var(--ink);
+}
+
+.breadcrumb [aria-current="page"] {
+  color: var(--ink-2);
+}
+
+.breadcrumb code {
+  font-size: 12px;
+}
+
+.app-main .breadcrumb + .run-page-heading,
+.app-main .breadcrumb + .review-page-heading {
+  padding-top: 0;
+}
+
+.app-main .run-page-heading,
+.app-main .review-page-heading {
+  align-items: flex-start;
+}
+
+/* Status page ------------------------------------------------------------- */
+
+.app-main .status-page .intro h1 {
+  max-width: 16ch;
+  font-size: clamp(30px, 3.6vw, 40px);
+  letter-spacing: -0.03em;
+}
+
+.status-summary {
+  display: grid;
+  gap: 6px;
+}
+
+.status-summary-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.status-summary-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--quiet);
+}
+
+.status-summary-line.tone-positive .status-summary-dot {
+  background: var(--positive);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--positive) 18%, transparent);
+}
+
+.status-summary-line.tone-negative {
+  color: var(--danger);
+}
+
+.status-summary-line.tone-negative .status-summary-dot {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 18%, transparent);
+}
+
+.status-summary-line.tone-pending .status-summary-dot {
+  animation: pulse-dot 1.6s var(--ease-out) infinite;
+}
+
+.app-main .section-heading {
+  align-items: flex-end;
+  margin-bottom: 16px;
+}
+
+.app-main .refresh-note {
+  color: var(--quiet);
+  font-size: 12.5px;
+}
+
+.app-main .service-check {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 18px 20px;
+}
+
+.app-main .service-check-heading {
+  margin: 0;
+}
+
+.app-main .service-check h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.check-endpoint {
+  color: var(--quiet);
+  font-size: 11.5px;
+}
+
+.app-main .check-result {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 550;
+}
+
+.app-main .check-result code {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface-2);
+  padding: 2px 5px;
+}
+
+.check-time {
+  margin: 0;
+  color: var(--quiet);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-main .page-footer {
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+/* Task composer ----------------------------------------------------------- */
+
+.app-main .task-composer {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  margin-top: 4px;
+  padding: 22px 24px 24px;
+}
+
+.app-main .task-composer .repository-primary-action {
+  margin-top: 4px;
+}
+
+.app-main .task-composer + .repository-list-section {
+  border-top: 0;
+  margin-top: 36px;
+  padding-top: 0;
+}
+
+/* Task ledger ------------------------------------------------------------- */
+
+.app-main .run-ledger .run-list-item,
+.app-main .run-ledger-header {
+  grid-template-columns: minmax(0, 1fr) 150px 172px 72px;
+}
+
+.app-main .run-ledger-header {
+  display: grid;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--quiet);
+  font-size: 12px;
+  font-weight: 550;
+  padding: 9px 16px;
+}
+
+.app-main .run-ledger-header span:nth-child(3) {
+  text-align: right;
+}
+
+.app-main .run-ledger .run-list-item:nth-child(2) {
+  border-top: 0;
+}
+
+.run-ledger-name {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.run-ledger-name a {
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 560;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-ledger-name a::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.app-main .run-ledger .run-list-item {
+  position: relative;
+}
+
+.run-ledger-name a:focus-visible {
+  outline: none;
+}
+
+.app-main .run-ledger .run-list-item:has(.run-ledger-name a:focus-visible) {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+.run-ledger-id {
+  flex: none;
+  color: var(--quiet);
+  font-size: 11.5px;
+}
+
+.app-main .run-ledger .run-status {
+  justify-self: start;
+}
+
+.run-ledger-action {
+  position: relative;
+  z-index: 1;
+  justify-self: end;
+  font-size: 13px;
+  font-weight: 560;
+}
+
+@media (max-width: 640px) {
+  .app-main .run-ledger-header {
+    display: none;
+  }
+
+  .app-main .run-ledger .run-list-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .app-main .run-ledger .run-status {
+    justify-self: end;
+  }
+
+  .run-ledger-action {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+/* Diff viewer ------------------------------------------------------------- */
+
+.app-main .review-diff-layout {
+  min-height: 0;
+  border-radius: var(--radius-lg);
+}
+
+.app-main .review-file-nav {
+  padding: 6px;
+}
+
+.app-main .review-file-button {
+  min-height: 32px;
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  transition: background-color var(--dur) var(--ease-out);
+}
+
+.app-main .review-file-button:hover {
+  background: var(--hover);
+}
+
+.app-main .review-file-button code {
+  font-size: 12px;
+}
+
+.app-main .review-diff-view {
+  background: var(--surface);
+}
+
+.diff-lines {
+  min-width: max-content;
+  margin: 0;
+  padding: 8px 0;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+  tab-size: 4;
+}
+
+.diff-lines code {
+  display: block;
+  font-size: inherit;
+}
+
+.diff-line {
+  display: block;
+  padding: 0 16px 0 0;
+  white-space: pre;
+}
+
+.diff-line::before {
+  display: inline-block;
+  width: 10ch;
+  margin-right: 14px;
+  border-right: 1px solid var(--line);
+  color: var(--quiet);
+  content: attr(data-gutter);
+  padding-right: 8px;
+  text-align: right;
+  user-select: none;
+  white-space: pre;
+}
+
+.diff-file {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.diff-meta {
+  color: var(--quiet);
+}
+
+.diff-hunk {
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+.diff-add {
+  background: color-mix(in srgb, var(--positive) 11%, transparent);
+  color: var(--positive-ink);
+}
+
+.diff-add::before {
+  border-right-color: color-mix(in srgb, var(--positive) 45%, transparent);
+  color: var(--positive);
+}
+
+.diff-del {
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+  color: var(--danger-ink);
+}
+
+.diff-del::before {
+  border-right-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  color: var(--danger);
+}
+
+/* Timeline ---------------------------------------------------------------- */
+
+.app-main .run-timeline {
+  margin-top: 8px;
+}
+
+.app-main .timeline-event {
+  grid-template-columns: 14px minmax(0, 1fr);
+  column-gap: 14px;
+  padding-bottom: 14px;
+}
+
+.app-main .timeline-event:not(:last-child)::before {
+  top: 18px;
+  bottom: -2px;
+  left: 6.5px;
+  background: var(--line);
+}
+
+.app-main .timeline-marker {
+  width: 14px;
+  height: 14px;
+  margin-top: 12px;
+  border: 3px solid var(--canvas);
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-line);
+}
+
+.app-main .timeline-event article {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 10px 14px;
+}
+
+.app-main .timeline-event-heading h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.app-main .timeline-event-heading time,
+.app-main .timeline-sequence {
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+.app-main .timeline-sequence {
+  margin: 2px 0 0;
+}
+
+/* Empty states read as considered absences, not missing content. */
+.app-main .timeline-section > .timeline-message,
+.app-main .external-effects-section > .timeline-message,
+.app-main .repository-message:not([role="status"]) {
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  padding: 16px;
+  text-align: center;
+}
+
+/* Run controls sit last; give the irreversible ones room. */
+.app-main .run-delete-section {
+  margin-top: 36px;
+}
+
+/* Mobile hit areas */
+@media (max-width: 860px) {
+  .app-navigation a,
+  .session-link,
+  .session-signout {
+    min-height: 40px;
+  }
+
+  .app-main .text-button,
+  .app-main .repository-primary-action,
+  .app-main .review-route-link {
+    min-height: 40px;
+  }
+}
+
+/* Round two refinements ---------------------------------------------------- */
+
+.app-main .status-page .intro h1 {
+  font-size: clamp(28px, 3vw, 34px);
+}
+
+.app-main .task-field {
+  margin-top: 4px;
+}
+
+.app-main .text-button + .text-link,
+.app-main .text-button + a:not(.text-button) {
+  margin-left: 14px;
+}
+
+.app-main .timeline-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 28px;
+  margin: 10px 0 0;
+}
+
+.app-main .timeline-details div {
+  min-width: 0;
+}
+
+.app-main .timeline-details dt {
+  font-size: 11.5px;
+}
+
+.app-main .timeline-details dd {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.app-main .timeline-details code {
+  font-size: 11.5px;
+}
+
+.app-main .run-id-line code {
+  color: var(--muted);
+}
+
+@media (max-width: 700px) {
+  .app-main .section-heading,
+  .app-main .run-section-heading,
+  .app-main .review-section-heading,
+  .app-main .repository-section-heading {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    text-align: left;
+  }
+
+  .app-main .run-section-heading.timeline-section-heading {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .app-main .task-composer {
+    padding: 18px 16px 20px;
   }
 }
 
