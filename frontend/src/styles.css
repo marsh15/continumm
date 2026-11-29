@@ -2162,9 +2162,14 @@ main:focus-visible {
 
 .session-controls {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   font-size: 13px;
+}
+
+.session-error {
+  flex-basis: 100%;
 }
 
 .run-list-item {

@@ -148,6 +148,35 @@ describe("session controls", () => {
     expect(link).toHaveAttribute("href", "/api/v1/auth/github/start");
   });
 
+  it("announces a sign-out failure and lets the signed-in user retry", async () => {
+    let attempts = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/v1/auth/session") {
+        return jsonResponse({ user_id: "account-id", github_user_id: 42, login: "octocat", expires_at: "2026-12-01T00:00:00Z" });
+      }
+      if (path === "/api/v1/auth/logout") {
+        attempts += 1;
+        if (attempts === 1) {
+          return jsonResponse({ code: "service_unavailable", message: "Try again", retryable: true, request_id: "logout-first" }, 503);
+        }
+        return new Response(null, { status: 204 });
+      }
+      return jsonResponse({ status: "ok", checks: null });
+    }));
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    renderApp("/");
+
+    (await screen.findByRole("button", { name: "Sign out" })).click();
+    expect(await screen.findByText("Could not sign out. Try again.")).toHaveAttribute("role", "alert");
+    expect(screen.getByText("octocat")).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+
+    screen.getByRole("button", { name: "Sign out" }).click();
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/"));
+  });
+
   it("requires confirmation before deleting an account and clears the signed-in state", async () => {
     document.cookie = "csrf_token=account-csrf; path=/";
     const requests = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

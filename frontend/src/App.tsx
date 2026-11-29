@@ -81,6 +81,9 @@ function SessionControls() {
         <button className="text-button" type="button" onClick={() => signOut.mutate()} disabled={signOut.isPending}>
           {signOut.isPending ? "Signing out…" : "Sign out"}
         </button>
+        {signOut.isError && (
+          <span className="session-error" role="alert">Could not sign out. Try again.</span>
+        )}
       </span>
     );
   }
