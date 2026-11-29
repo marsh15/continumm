@@ -69,6 +69,8 @@ class TestStore implements RecoveryStore {
       this.state.lastScanAt = input.scannedAt;
       this.state.scanCursor = null;
       this.state.pendingWatermark = null;
+    } else {
+      this.state.pendingWatermark = input.watermark;
     }
     this.state.historyGapSince = input.historyGapSince;
     this.successful = input.successful;
@@ -191,6 +193,7 @@ Deno.test("bounded page scan persists cursor and resumes without skipping the wa
     store.state.watermark === null,
     "watermark advanced before finishing scan window",
   );
+  assert(result.historyGapSince === null, "saved cursor was treated as a gap");
   const resumed = new TestGitHub(
     new Map([["c20", {
       deliveries: [],
@@ -224,6 +227,39 @@ Deno.test("rate limits stop the scan without claiming or advancing the checkpoin
   assert(
     !store.successful && store.state.lastScanAt === null,
     "rate-limited scan marked successful",
+  );
+});
+
+Deno.test("a deferred delivery keeps the scan on the current page", async () => {
+  const scanTime = Date.parse("2026-10-20T12:00:00Z");
+  const store = new TestStore();
+  store.state.watermark = "2026-10-20T11:00:00.000Z";
+  store.state.scanCursor = "remaining-page";
+  store.claimDelivery = async () => "deferred";
+  const github = new TestGitHub(
+    new Map([["remaining-page", {
+      deliveries: [delivery("31", GUID_A, "2026-10-20T11:30:00Z")],
+      nextCursor: null,
+      rateLimitedUntil: null,
+    }]]),
+  );
+
+  const result = await scanFailedDeliveries(store, github, {
+    now: () => scanTime,
+  });
+
+  assert(
+    result.stoppedBy === "rate_limit",
+    "scan skipped the deferred delivery",
+  );
+  assert(
+    result.redeliveryRequests === 0,
+    "deferred delivery was retried early",
+  );
+  assert(store.state.scanCursor === "remaining-page", "scan cursor moved");
+  assert(
+    store.state.watermark === "2026-10-20T11:00:00.000Z",
+    "watermark moved",
   );
 });
 

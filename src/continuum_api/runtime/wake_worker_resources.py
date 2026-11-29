@@ -319,10 +319,10 @@ async def build_wake_worker_resources(settings: Any) -> WakeWorkerResources:
                     if command_state == "accepted_unresolved":
                         raise GitHubCommandError("github_command_result_pending", retryable=True)
                     return "inert"
-                result = await processor.execute(receipt)
-                # Command result persistence is part of execute. Status comments
-                # run in the separate bounded phase after inbox and workflow work.
-                return "rejected" if result.kind == "rejected" else "processed"
+                await processor.execute(receipt)
+                # A persisted command result completes the delivery, including
+                # when the command itself was rejected.
+                return "processed"
             except GitHubCommandError as error:
                 if error.retryable or _temporarily_unverifiable(error.code):
                     raise

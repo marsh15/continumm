@@ -221,17 +221,44 @@ def test_authoritative_finish_false_does_not_claim_drain() -> None:
     assert store.finish_calls == [True]
 
 
-def test_worker_callback_failure_marks_only_partial() -> None:
-    store = FakeWakeStore(inbox=[InboxWork(UUID(int=10), "event", {}, None)])
+def test_inbox_callback_failure_leaves_delivery_pending_and_allows_other_work() -> None:
+    blocked_id = UUID(int=10)
+    healthy_id = UUID(int=11)
+    store = FakeWakeStore(
+        inbox=[
+            InboxWork(delivery_id, "event", {}, None) for delivery_id in (blocked_id, healthy_id)
+        ],
+        runs=[RunWork(UUID(int=20), UUID(int=30))],
+    )
 
-    async def failed(item: InboxWork) -> str:
-        raise RuntimeError("private details must not escape")
+    async def process(item: InboxWork) -> str:
+        if item.delivery_id == blocked_id:
+            raise RuntimeError("private details must not escape")
+        return "processed"
 
-    receipt = asyncio.run(_worker(store, process_inbox=failed).run(_request()))
+    receipt = asyncio.run(_worker(store, process_inbox=process).run(_request()))
 
     assert receipt.status == "partial"
-    assert receipt.deliveries_consumed == 0
-    assert store.completed is None
+    assert receipt.deliveries_consumed == 1
+    assert receipt.runs_started == 1
+    assert store.completed == [(healthy_id, "processed")]
+    assert store.finish_calls == [False]
+
+
+def test_workflow_callback_failure_allows_the_next_due_run() -> None:
+    blocked = RunWork(UUID(int=20), UUID(int=30))
+    healthy = RunWork(UUID(int=21), UUID(int=31))
+    store = FakeWakeStore(runs=[blocked, healthy])
+
+    async def workflow(run: RunWork, max_jobs: int, max_seconds: float) -> object:
+        if run == blocked:
+            raise RuntimeError("private details must not escape")
+        return SimpleNamespace(run_id=run.run_id, jobs_started=1, stop_reason="waiting")
+
+    receipt = asyncio.run(_worker(store, run_workflow=workflow).run(_request()))
+
+    assert receipt.status == "partial"
+    assert receipt.runs_started == receipt.jobs_started == 1
     assert store.finish_calls == [False]
 
 

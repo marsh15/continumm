@@ -33,9 +33,11 @@ One default drain processes at most five inbox deliveries and two runs, with
 at most two jobs per run and a 60-second outer deadline. It performs no idle
 keepalive loop. Inbox parsing accepts only strict public issue-comment events;
 normal owner, repository, command, credential, quota and approval controls still
-apply. A persisted command result precedes consumption. Transient or unknown
-outcomes remain pending. Expired job leases go through normal recovery before
-workflow execution. Cancellation and cleanup failures cannot claim success.
+apply. A persisted command result precedes consumption, including a durable
+command rejection. A failed inbox or workflow callback leaves the drain partial.
+Later items can still run within the same drain budget. Expired job leases go
+through normal recovery before workflow execution. Cancellation and cleanup
+failures cannot claim success.
 
 The wake API can report `scheduled/not_started`, `running/running`,
 `partial/partial`, or `drained/completed`. Scheduling and HTTP 202 are receipts,

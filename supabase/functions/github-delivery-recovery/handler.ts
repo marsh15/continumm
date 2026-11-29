@@ -90,7 +90,6 @@ export async function scanFailedDeliveries(
     };
   }
   let watermark = state.pendingWatermark ?? state.watermark;
-  let oldestSeen: number | null = null;
   let pages = 0;
   let failedDeliveriesSeen = 0;
   let redeliveryRequests = 0;
@@ -118,9 +117,6 @@ export async function scanFailedDeliveries(
     for (const delivery of page.deliveries) {
       const deliveredAt = Date.parse(delivery.delivered_at);
       if (!Number.isFinite(deliveredAt)) continue;
-      oldestSeen = oldestSeen === null
-        ? deliveredAt
-        : Math.min(oldestSeen, deliveredAt);
       if (watermark === null || deliveredAt > Date.parse(watermark)) {
         watermark = new Date(deliveredAt).toISOString();
       }
@@ -139,7 +135,11 @@ export async function scanFailedDeliveries(
         break;
       }
       const claim = await store.claimDelivery(delivery);
-      if (claim === "already_requested" || claim === "deferred") continue;
+      if (claim === "already_requested") continue;
+      if (claim === "deferred") {
+        stoppedBy = "rate_limit";
+        break;
+      }
       redeliveryRequests += 1;
       try {
         const result = await github.redeliver(delivery.id);
@@ -158,9 +158,7 @@ export async function scanFailedDeliveries(
             delivery.guid,
             "rate_limited",
             result.status,
-            result.retryAt === null
-              ? null
-              : new Date(result.retryAt).toISOString(),
+            new Date(result.retryAt).toISOString(),
           );
           stoppedBy = "rate_limit";
           break;
@@ -194,12 +192,9 @@ export async function scanFailedDeliveries(
     : null;
   const missedInspectionWindow = previousSuccess !== null &&
     now() - previousSuccess > HISTORY_WINDOW_MS;
-  const pageCapHidesOlderHistory = pages >= MAX_PAGES && oldestSeen !== null &&
-    oldestSeen > retentionCutoff;
   let historyGapSince = state.historyGapSince;
-  if (missedInspectionWindow || pageCapHidesOlderHistory) {
-    historyGapSince ??= new Date(previousSuccess ?? retentionCutoff)
-      .toISOString();
+  if (missedInspectionWindow) {
+    historyGapSince ??= new Date(previousSuccess).toISOString();
   }
   await store.completeScan({
     watermark,

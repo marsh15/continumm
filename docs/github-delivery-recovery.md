@@ -12,16 +12,18 @@ pagination and request a delivery retry. Each invocation is capped at 100
 seconds, 20 pages, and 25 redelivery requests. When a scan reaches the page cap,
 it saves the next cursor and pending watermark so the following cron invocation
 can continue. The persisted high watermark advances only after the scan reaches
-the overlap boundary. Each completed scan rechecks a 15-minute overlap to catch
-late or out-of-order deliveries.
+the overlap boundary or exhausts the available pages. A scan interrupted within
+a page resumes from that page using the previous completed watermark. Each
+completed scan rechecks a 15-minute overlap to catch late or out-of-order deliveries.
 
 Before the POST, the scanner inserts a durable tombstone keyed by GitHub's
 delivery GUID. A repeated list result cannot trigger a second POST. A clear
-`202` is recorded as accepted. A rate-limited POST records the server-provided
-retry time and may be retried after that time. A network error is recorded as
-unknown because GitHub may have accepted the request; unknown outcomes are not
-automatically repeated. GitHub may return `422` when redelivery is throttled;
-that response is recorded for operator review rather than retried blindly.
+`202` is recorded as accepted. A rate-limited POST records the retry time from
+GitHub's headers and uses a one-minute fallback for an HTTP `429` without a
+usable retry time. The scan stays on that page until the delivery can retry.
+A network error is recorded as unknown because GitHub may have accepted the
+request. Unknown outcomes require reconciliation. GitHub may return `422` when
+redelivery is throttled. The scanner records that response for operator review.
 
 GitHub exposes delivery history and redelivery for only the previous three
 days. If the scanner's last successful scan is older than that window, it

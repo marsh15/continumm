@@ -186,13 +186,21 @@ class BoundedWakeWorker:
         seen_run_ids: set[str] = set()
         status_attempted = 0
         status_confirmed = 0
+        can_finish = True
 
         try:
             for _ in range(self._max_deliveries):
                 item = await asyncio.to_thread(self._store.next_inbox, lease)
                 if item is None:
                     break
-                outcome = await self._process_inbox(item)
+                try:
+                    outcome = await self._process_inbox(item)
+                except Exception as error:
+                    # The inbox row remains pending. Its current offer keeps it
+                    # from being selected again in this drain.
+                    _log_failure("wake_inbox", error)
+                    can_finish = False
+                    continue
                 if outcome not in _INBOX_OUTCOMES:
                     raise _UnknownCallbackResult("wake_inbox_outcome_invalid")
                 if not await self._is_current(lease):
@@ -219,7 +227,12 @@ class BoundedWakeWorker:
                 if not await self._is_current(lease):
                     return WakeDrainReceipt("stale", consumed, runs_started, jobs_started)
                 remaining = max(0.001, self._max_seconds - (time.monotonic() - started_at))
-                receipt = await self._run_workflow(run, self._max_jobs, remaining)
+                try:
+                    receipt = await self._run_workflow(run, self._max_jobs, remaining)
+                except Exception as error:
+                    _log_failure("wake_workflow", error)
+                    can_finish = False
+                    continue
                 verified_jobs, verified_stop = _validate_runner_receipt(
                     receipt, run_id, self._max_jobs
                 )
@@ -261,8 +274,8 @@ class BoundedWakeWorker:
 
             if not await self._is_current(lease):
                 return WakeDrainReceipt("stale", consumed, runs_started, jobs_started)
-            finished = await asyncio.to_thread(self._store.finish, lease, True)
-            if finished:
+            finished = await asyncio.to_thread(self._store.finish, lease, can_finish)
+            if can_finish and finished:
                 return WakeDrainReceipt(
                     "drained",
                     consumed,

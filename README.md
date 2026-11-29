@@ -1,78 +1,128 @@
 # Continumm
 
-Continumm is a service under development for turning bounded coding tasks into reviewed GitHub pull requests. The current implementation includes its Python API, React review console, durable runtime and locally verified publication services. The public service has not launched.
+Continumm turns bounded coding tasks into GitHub pull requests that a repository
+owner can review before publication. The React console registers repositories,
+previews task inputs, streams run events, and lets owners review a validated
+candidate, request changes, or approve the exact patch. Runs use owner-provided
+OpenAI or Anthropic credentials and pinned Python or Node.js test profiles.
 
-The [controlled demonstration](docs/demonstration.md) exercises local revision,
-approval, branch/PR publication and response-loss recovery, with separate actual
-worker-death and stale-worker experiments. Run it with `make demo-local` against
-explicitly disposable local test databases. The opt-in [workflow worker](docs/activity-runner.md)
-provides bounded execution for one existing admitted run. Real model generation
-and GitHub publication on Render still require hosted setup and qualification.
+**Pre-launch.** The API, console, durable worker, and publication flows have
+local verification. Public admission is disabled by default. Live model runs,
+managed sandbox behavior, and GitHub publication on the hosted stack still need
+qualification. See [service status](STATUS.md), [implementation progress](tasks/progress.md),
+and [release gates](docs/release-qualification.md).
 
-## Local development
+## Quick start
 
-The backend requires Python 3.13 and [uv](https://docs.astral.sh/uv/). CI and the
-container use Node.js 26.10.0. The frontend also supports Node.js 22.22.2+ on the
-22 line and 24.15.0+ on the 24 line. Install the locked dependencies with the
-bootstrap target.
+Use Python 3.13, [uv](https://docs.astral.sh/uv/), Make, and Node.js with npm.
+CI and the container use Node.js 26.10.0. The frontend also supports Node.js
+22.22.2+ on the 22 line and 24.15.0+ on the 24 line. Bootstrap installs the
+locked Python, frontend, and Edge toolchains, including Deno.
 
 ```sh
 make bootstrap
-```
-
-Run the API and Vite frontend in separate terminals:
-
-```sh
 make dev
 ```
+
+In a second terminal:
 
 ```sh
 make dev-web
 ```
 
-The API binds to `127.0.0.1:8000`. `GET /health/live` reports process liveness. `GET /health/ready` checks connectivity through the runtime database pool and returns `503 not_ready` if its configuration or query fails. A successful check does not establish schema compatibility or availability of the complete workflow. The frontend displays these API responses.
+Open the URL Vite prints (normally `http://127.0.0.1:5173`). Vite proxies
+`/api` and `/health` to FastAPI at `http://127.0.0.1:8000`. The API serves its
+reference at `/docs` and the OpenAPI contract at `/openapi.json`.
+`GET /health/live` checks the process. `GET /health/ready` runs a query through
+the runtime database pool and returns `503` until that connection works.
+Readiness covers connectivity only.
 
-The frontend build direction and generated OpenAPI workflow are documented in [docs/frontend.md](docs/frontend.md). Run all backend checks and frontend component tests with:
+The status page and liveness endpoint run with the default development settings.
+For database-backed features, copy [`.env.example`](.env.example) to `.env` and
+configure a disposable PostgreSQL 17 database. Use a separate migration identity
+for `make migrate-up` and the restricted `continuum_runtime` login for API
+requests. GitHub sign-in and workflow execution require additional configuration.
+See [runtime persistence](docs/runtime-persistence.md),
+[GitHub authorization](docs/github-authorization.md), and [worker setup](docs/activity-runner.md).
 
-```sh
-make test-target TARGET=tests/unit/test_settings.py
-make check
-make build
-```
+## Architecture
 
-`make build` creates a Python distribution under `dist/`, a static frontend build, and the local Docker image `continuum-api:local`. The container serves the built frontend from the API process. The image defaults to production configuration and exits with a redacted configuration error until explicit deployment settings are provided. GitHub authentication is opt-in. The live activity runner and hosted end-to-end workflow remain unverified, so this foundation is not a public service.
+![Continumm architecture. The React console and Supabase Edge Functions connect to
+the FastAPI service and bounded worker on Render. PostgreSQL holds durable state,
+Supabase Storage holds checkpoints, model adapters handle turns, and Vercel Sandbox
+validates candidates before owner-approved GitHub publication.](docs/architecture.svg)
 
-## Configuration
+[Editable Excalidraw source](docs/architecture.excalidraw)
 
-Settings use the `CONTINUUM_` environment prefix. Local development defaults are loopback-only. Development and test modes reject non-loopback hosts. Production requires an explicit bind host, database URL, and encryption key. Settings values and request data are not written to access logs; application logs use JSON and redact common credential forms.
+1. **Admit a run.** The console previews the repository revision, test command,
+   model, limits, and retention. Admission checks those inputs and commits the
+   run and its first job together. A verified GitHub issue command can use the
+   same admission service. Owners can select a saved key or enter a run-scoped
+   key after admission. [Admission](docs/run-admission.md) · [Credentials](docs/credential-lifecycle.md)
+2. **Wake and execute.** Supabase Edge verifies GitHub webhook signatures and
+   writes deliveries to a durable inbox. Scheduled dispatch can wake Render
+   using a one-use ticket. The opt-in worker processes due work under expiring
+   leases, checkpoints the pinned source, and dispatches bounded model turns
+   and source tools. A separate recovery function requests redelivery of failed
+   webhooks. [Ingress](docs/ingress-setup.md) · [Wake worker](docs/bounded-wake-worker.md) · [Delivery recovery](docs/github-delivery-recovery.md)
+3. **Validate and review.** The worker tests the baseline and candidate in
+   separate managed sandbox allocations. The console shows the candidate and
+   evidence. A change request starts a new revision. An approval binds publication
+   to the reviewed candidate, evidence, and target. [Validation](docs/candidate-validation.md) · [Review](docs/review-interface.md) · [Approval](docs/approvals.md)
+4. **Publish and reconcile.** Publication records branch and PR operations in
+   the durable external-operation ledger. When a create outcome is unknown,
+   the service checks GitHub for the recorded operation before reporting
+   success. After confirmed publication, authorized owners can download the
+   approved patch and validation evidence while the artifacts are retained.
+   [Publication](docs/github-pr-publication.md) · [Reconciliation](docs/external-operation-ledger.md) · [Downloads](docs/frontend.md#frontend-and-api-contract)
 
-## Hosting preparation
+## Repository layout
 
-The local T03 adapters and guarded startup probe prepare a controlled Render/Supabase
-connectivity check. The hosted projects are not set up, so the hosted proof remains
-pending. Follow [hosting setup](docs/hosting-setup.md) and retain results in the
-[evidence report](docs/evidence/t03-hosted.md). The probe is disabled by default;
-`make smoke-hosted` refuses a normal local process.
+| Path | Responsibility |
+| --- | --- |
+| [`src/continuum_api/`](src/continuum_api/) | FastAPI, GitHub authorization, durable runtime, model adapters, tools, validation, and publication |
+| [`frontend/`](frontend/) | React and Vite console, OpenAPI types, and Chromium tests |
+| [`supabase/`](supabase/) | Deno Edge Functions and Cron SQL for ingress, wake dispatch, and failed-delivery recovery |
+| [`migrations/`](migrations/) | Alembic revisions for the private PostgreSQL schemas, roles, and queues |
+| [`profiles/`](profiles/) | Python and Node.js sandbox profile images and trusted test inputs |
+| [`tests/`](tests/) | Python unit, integration, security, fault, and evaluation tests |
+| [`scripts/`](scripts/) · [`tools/edge/`](tools/edge/) | Local verification, OpenAPI generation, demos, and the pinned Deno toolchain |
+| [`docs/`](docs/) · [`tasks/`](tasks/) | Runbooks, architecture decisions, acceptance evidence, and the implementation plan |
 
-The complete product scope and ordered implementation backlog are in [tasks/plan.md](tasks/plan.md) and [tasks/todo.md](tasks/todo.md). Verified work and pending gates are recorded in [tasks/progress.md](tasks/progress.md).
+## Verify and build
 
-## Local lifecycle and release evidence
+| Command | What it runs |
+| --- | --- |
+| `make check` | Backend formatting, lint, types, and tests, plus the console and Edge checks |
+| `make test-target TARGET=tests/unit/test_settings.py` | A single backend test file |
+| `make eval-corpus` | Deterministic Python and Node.js fixtures without model calls |
+| `make openapi` | Regenerates the checked-in API schema and TypeScript types |
+| `make build-package build-frontend` | Builds the Python distributions and static console |
+| `make test-e2e` | Builds the console and exercises it in Chromium after browser installation |
+| `make build` | Builds the distributions, console, and `continuum-api:local` Docker image |
 
-The implementation includes owner-scoped repository registration, run admission,
-cancellation, and saved credential replacement, along with verified GitHub command
-intent, shared review decisions, failed-delivery recovery, retention controls,
-and restricted operator tools. The hosted command drain and complete coding
-workflow still need live qualification.
+Install the test browser with `npm --prefix frontend exec -- playwright install chromium`.
+The [CI workflow](.github/workflows/local-quality.yml) also provisions disposable
+PostgreSQL 17 databases for the local demo and selected integration checks.
 
-- [Command intake](docs/github-commands.md), [admission](docs/run-admission.md),
-  and [retention](docs/retention.md)
-- [Delivery recovery](docs/github-delivery-recovery.md) and [invariant evidence](docs/runtime-invariants.md)
-- [Rendered interface checks](docs/evidence/t41-ui.md) and [fixture evaluation](docs/evaluation.md)
-- [Independent service status/help](STATUS.md) and [deployed launch gates](docs/release-qualification.md)
+Use the [controlled demo](docs/demonstration.md) to exercise revision, approval,
+simulated GitHub publication, response-loss reconciliation, and worker crash
+recovery with fixtures. Its `make demo-local CONFIRM_DISPOSABLE_FAULT_DATABASES=1`
+target resets and drops the configured test databases. Run it only against the
+dedicated local databases documented in the demo guide.
 
-`make eval-corpus` executes trusted deterministic fixtures without model calls.
-`make benchmark CONFIRM_DISPOSABLE_BENCHMARK_DATABASE=1` requires the explicitly
-configured disposable PostgreSQL database. These commands do not substitute for
-`make eval-live` or deployed release evidence. Private content access expires
-before physical cleanup; provider backups/logs and public GitHub comments have
-separate retention. Never put model keys in issues or comments.
+## Configuration and deployment
+
+Server settings use the `CONTINUUM_` prefix. The Docker image runs as an
+unprivileged user and serves the built console and API together. The
+[`render.yaml`](render.yaml) blueprint prepares hosting, with public admission
+and the wake worker disabled by default. Keep database, GitHub, Supabase, Vercel,
+and encryption credentials server-side. Submit provider keys through the
+authenticated console.
+
+Start with the [hosting guide](docs/hosting-setup.md) and the
+[documentation index](docs/README.md) for deployment, operator, and recovery
+runbooks. The [architecture decisions](docs/adr/README.md) explain the durable
+runtime and authorization boundaries. The
+[acceptance evidence map](docs/acceptance-evidence.md) tracks local proof and
+remaining deployed checks.

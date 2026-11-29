@@ -28,7 +28,7 @@ export function createGitHubRecoveryClient(config: {
       );
       const response = api.response;
       if (response.status === 403 || response.status === 429) {
-        const retryAt = rateLimitUntil(response.headers, now());
+        const retryAt = rateLimitUntil(response, now());
         await response.body?.cancel().catch(() => undefined);
         api.close();
         if (retryAt !== null) {
@@ -71,9 +71,7 @@ export function createGitHubRecoveryClient(config: {
         "POST",
       );
       const response = api.response;
-      const retryAt = response.status === 403 || response.status === 429
-        ? rateLimitUntil(response.headers, now())
-        : null;
+      const retryAt = rateLimitUntil(response, now());
       await response.body?.cancel().catch(() => undefined);
       api.close();
       return { status: response.status, retryAt };
@@ -239,14 +237,21 @@ function nextPageCursor(link: string | null): string | null {
   return null;
 }
 
-function rateLimitUntil(headers: Headers, now: number): number | null {
+function rateLimitUntil(response: Response, now: number): number | null {
+  if (response.status !== 403 && response.status !== 429) return null;
+  const { headers } = response;
   const retryAfter = headers.get("retry-after");
   if (retryAfter && /^[0-9]+$/.test(retryAfter)) {
     return now + Number(retryAfter) * 1000;
   }
   const reset = headers.get("x-ratelimit-reset");
-  if (reset && /^[0-9]+$/.test(reset)) return Number(reset) * 1000;
-  return null;
+  if (
+    headers.get("x-ratelimit-remaining") === "0" && reset &&
+    /^[0-9]+$/.test(reset)
+  ) {
+    return Number(reset) * 1000;
+  }
+  return response.status === 429 ? now + 60_000 : null;
 }
 
 async function readJsonBounded(

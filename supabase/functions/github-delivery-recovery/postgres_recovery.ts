@@ -73,27 +73,27 @@ export function createPostgresRecoveryStore(pool: Pool): RecoveryStore {
     async claimDelivery(delivery: Delivery): Promise<ClaimOutcome> {
       const client = await pool.connect();
       try {
-        const inserted = await client.queryObject<{ delivery_guid: string }>`
-          INSERT INTO recovery_private.delivery_redelivery
+        const claimed = await client.queryObject<{ delivery_guid: string }>`
+          INSERT INTO recovery_private.delivery_redelivery AS previous
             (delivery_guid, delivery_id, delivered_at)
           VALUES (${delivery.guid}::uuid, ${delivery.id}::bigint,
                   ${delivery.delivered_at}::timestamptz)
-          ON CONFLICT (delivery_guid) DO NOTHING
-          RETURNING delivery_guid
-        `;
-        if (inserted.rows.length > 0) return "claimed";
-        const retried = await client.queryObject<{ delivery_guid: string }>`
-          UPDATE recovery_private.delivery_redelivery
-          SET outcome = 'claimed', delivery_id = ${delivery.id}::bigint,
-              delivered_at = ${delivery.delivered_at}::timestamptz,
+          ON CONFLICT (delivery_guid) DO UPDATE
+          SET outcome = 'claimed', delivery_id = EXCLUDED.delivery_id,
+              delivered_at = EXCLUDED.delivered_at,
               retry_after = NULL, http_status = NULL, claimed_at = clock_timestamp()
-          WHERE delivery_guid = ${delivery.guid}::uuid
-            AND outcome = 'rate_limited'
-            AND retry_after IS NOT NULL
-            AND retry_after <= clock_timestamp()
+          WHERE previous.outcome = 'rate_limited' AND previous.retry_after <= clock_timestamp()
           RETURNING delivery_guid
         `;
-        return retried.rows.length > 0 ? "claimed" : "already_requested";
+        if (claimed.rows.length > 0) return "claimed";
+        const deferred = await client.queryObject<{ deferred: boolean }>`
+          SELECT EXISTS (
+            SELECT 1 FROM recovery_private.delivery_redelivery
+            WHERE delivery_guid = ${delivery.guid}::uuid
+              AND outcome = 'rate_limited' AND retry_after IS NOT NULL
+          ) AS deferred
+        `;
+        return deferred.rows[0]?.deferred ? "deferred" : "already_requested";
       } finally {
         client.release();
       }
@@ -117,14 +117,14 @@ export function createPostgresRecoveryStore(pool: Pool): RecoveryStore {
         await client.queryObject`
           UPDATE recovery_private.scan_state
           SET watermark_at = CASE
-                WHEN ${input.watermark}::timestamptz IS NULL THEN watermark_at
-                ELSE GREATEST(watermark_at, ${input.watermark}::timestamptz)
+                WHEN ${input.successful} THEN GREATEST(watermark_at, ${input.watermark}::timestamptz)
+                ELSE watermark_at
               END,
               last_scan_at = CASE WHEN ${input.successful} THEN ${input.scannedAt}::timestamptz
                                   ELSE last_scan_at END,
               scan_cursor = CASE WHEN ${input.successful} THEN NULL ELSE scan_cursor END,
               pending_watermark_at = CASE WHEN ${input.successful} THEN NULL
-                                          ELSE pending_watermark_at END,
+                  ELSE GREATEST(pending_watermark_at, ${input.watermark}::timestamptz) END,
               history_gap_since = COALESCE(history_gap_since,
                   ${input.historyGapSince}::timestamptz),
               lease_until = NULL

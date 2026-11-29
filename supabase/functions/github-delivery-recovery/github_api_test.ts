@@ -114,6 +114,28 @@ Deno.test("GitHub rate-limit response returns reset time without another request
   );
 });
 
+Deno.test("a forbidden POST with remaining quota does not defer delivery recovery", async () => {
+  const { pem } = await generatePem();
+  const client = createGitHubRecoveryClient({
+    appId: "123456",
+    privateKeyPem: pem,
+    now: () => 1_800_000_000_000,
+    fetcher: async () =>
+      new Response(null, {
+        status: 403,
+        headers: {
+          "x-ratelimit-remaining": "14",
+          "x-ratelimit-reset": "1800000030",
+        },
+      }),
+  });
+  const result = await client.redeliver("123456789");
+  assert(
+    result.status === 403 && result.retryAt === null,
+    "quota was still available",
+  );
+});
+
 async function generatePem(
   format: "pkcs1" | "pkcs8" = "pkcs8",
 ): Promise<{ keyPair: CryptoKeyPair; pem: string }> {

@@ -199,6 +199,8 @@ def test_resource_callbacks_check_app_identity_and_close_run_resources(monkeypat
 
         async def execute(self, receipt):
             captured["receipt"] = receipt
+            if captured.get("reject_command"):
+                return GitHubCommandResult("rejected", status="rejected")
             return GitHubCommandResult("status", status="queued")
 
     wake_engine, runtime_engine = Engine(), Engine()
@@ -272,6 +274,14 @@ def test_resource_callbacks_check_app_identity_and_close_run_resources(monkeypat
             == "processed"
         )
         assert captured["event"].comment_id == 29
+        captured["reject_command"] = True
+        assert (
+            await process_inbox(
+                InboxWork(uuid4(), "issue_comment", _payload(), owner_id, github_app_id=73)
+            )
+            == "processed"
+        )
+        captured["reject_command"] = False
 
         edited_payload = _payload()
         edited_payload["action"] = "edited"
