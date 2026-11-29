@@ -26,7 +26,6 @@ function relativeTime(value: string | null): string {
 function Restricted({ signedIn }: { signedIn: boolean }) {
   return (
     <main id="main-content" tabIndex={-1} className="page-shell operator-page">
-      <p className="eyebrow">Operations</p>
       <h1 id="page-title">Access is restricted</h1>
       <p className="operator-copy">
         {signedIn
@@ -59,7 +58,6 @@ export function OperatorPage() {
     }
     return (
       <main id="main-content" tabIndex={-1} className="page-shell operator-page">
-        <p className="eyebrow">Operations</p>
         <h1 id="page-title">Operational data is unavailable</h1>
         <p className="operator-copy">The metadata service could not be reached. Retry when the database is available.</p>
         <button className="text-button" type="button" onClick={() => void overview.refetch()}>Retry</button>
@@ -70,7 +68,6 @@ export function OperatorPage() {
   if (!overview.data) {
     return (
       <main id="main-content" tabIndex={-1} className="page-shell operator-page" aria-busy="true">
-        <p className="eyebrow">Operations</p>
         <h1 id="page-title">Loading operational metadata</h1>
       </main>
     );
@@ -85,7 +82,6 @@ export function OperatorPage() {
   return (
     <main id="main-content" tabIndex={-1} className="page-shell operator-page">
       <section className="operator-heading" aria-labelledby="page-title">
-        <p className="eyebrow">Restricted operations view</p>
         <h1 id="page-title">Runtime status</h1>
         <p className="operator-copy">Metadata for admission, unresolved external work, inbox lag, and storage. This view contains no source, comments, credentials, or effect payloads.</p>
         <p className={`operator-stop-state ${data.admissions_stopped ? "is-stopped" : "is-running"}`}>

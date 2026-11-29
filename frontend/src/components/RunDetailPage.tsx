@@ -100,7 +100,6 @@ function ExternalEffectsSection({ runId }: { runId: string }) {
     <section className="external-effects-section" aria-labelledby="external-effects-heading">
       <div className="run-section-heading external-effects-heading">
         <div>
-          <p className="eyebrow">External outcomes</p>
           <h2 id="external-effects-heading">Unresolved effects</h2>
         </div>
         <button
@@ -329,7 +328,7 @@ function DeleteRunSection({ runId }: { runId: string }) {
       </p>
       {confirming ? (
         <div className="run-delete-actions">
-          <button className="text-button" type="button" onClick={() => mutation.mutate()} disabled={mutation.isPending}>
+          <button className="text-button is-danger" type="button" onClick={() => mutation.mutate()} disabled={mutation.isPending}>
             {mutation.isPending ? "Deleting…" : "Confirm delete"}
           </button>
           <button className="text-button" type="button" onClick={() => setConfirming(false)} disabled={mutation.isPending}>
@@ -337,7 +336,7 @@ function DeleteRunSection({ runId }: { runId: string }) {
           </button>
         </div>
       ) : (
-        <button className="text-button" type="button" onClick={() => setConfirming(true)}>Delete run</button>
+        <button className="text-button is-danger-quiet" type="button" onClick={() => setConfirming(true)}>Delete run</button>
       )}
       {mutation.isError ? <ErrorDisplay error={mutation.error} title="Could not delete run" /> : null}
     </section>
@@ -367,7 +366,7 @@ function CancelRunSection({ runId, refresh }: { runId: string; refresh: () => Pr
       </p>
       <div className="run-delete-actions">
         <button
-          className="text-button"
+          className="text-button is-danger-quiet"
           type="button"
           ref={trigger}
           hidden={confirming}
@@ -378,7 +377,7 @@ function CancelRunSection({ runId, refresh }: { runId: string; refresh: () => Pr
         >Cancel run</button>
         {confirming ? (
           <>
-            <button className="text-button" type="button" ref={confirm} onClick={() => mutation.mutate()} disabled={mutation.isPending}>
+            <button className="text-button is-danger" type="button" ref={confirm} onClick={() => mutation.mutate()} disabled={mutation.isPending}>
               {mutation.isPending ? "Cancelling…" : "Confirm cancellation"}
             </button>
             <button className="text-button" type="button" disabled={mutation.isPending} onClick={() => {
@@ -559,7 +558,6 @@ function RunDetailForRun({ runId }: { runId: string }) {
   if (snapshotQuery.isPending || !snapshotQuery.isFetchedAfterMount) {
     return (
       <main id="main-content" tabIndex={-1} className="page-shell run-page">
-        <p className="eyebrow">Run detail</p>
         <h1>Loading run</h1>
         <p className="run-loading" role="status">Loading the current run snapshot…</p>
       </main>
@@ -569,7 +567,6 @@ function RunDetailForRun({ runId }: { runId: string }) {
   if (snapshotQuery.isError || !snapshot) {
     return (
       <main id="main-content" tabIndex={-1} className="page-shell run-page">
-        <p className="eyebrow">Run detail</p>
         <h1>Run unavailable</h1>
         <ErrorDisplay error={snapshotQuery.error} title="Could not load this run" />
         <button className="text-button retry-button" type="button" onClick={() => void snapshotQuery.refetch()}>
@@ -583,7 +580,6 @@ function RunDetailForRun({ runId }: { runId: string }) {
     <main id="main-content" tabIndex={-1} className="page-shell run-page">
       <div className="run-page-heading">
         <div>
-          <p className="eyebrow">Run detail</p>
           <h1>Current run</h1>
         </div>
         <div className="run-heading-links">
@@ -605,7 +601,6 @@ function RunDetailForRun({ runId }: { runId: string }) {
       <section className="run-snapshot" aria-labelledby="run-snapshot-heading">
         <div className="run-section-heading">
           <div>
-            <p className="eyebrow">Run status</p>
             <h2 id="run-snapshot-heading">Current state</h2>
           </div>
           <button
@@ -663,7 +658,6 @@ function RunDetailForRun({ runId }: { runId: string }) {
       <section className="timeline-section" aria-labelledby="event-history-heading">
         <div className="run-section-heading timeline-section-heading">
           <div>
-            <p className="eyebrow">Committed runtime events</p>
             <h2 id="event-history-heading">Event history</h2>
           </div>
           <StreamStatus
@@ -737,7 +731,6 @@ export function RunDetailPage() {
   if (!runId) {
     return (
       <main id="main-content" tabIndex={-1} className="page-shell run-page">
-        <p className="eyebrow">Run detail</p>
         <h1>Run unavailable</h1>
         <p className="timeline-message">A run ID is required to open this page.</p>
       </main>

@@ -283,7 +283,7 @@ function CredentialsSection({ credentials }: { credentials: RepositoryCredential
   return (
     <section className="repository-register-section" aria-labelledby="credentials-title">
       <div className="repository-section-heading">
-        <div><p className="eyebrow">Provider keys</p><h2 id="credentials-title">Saved API keys</h2></div>
+        <div><h2 id="credentials-title">Saved API keys</h2></div>
       </div>
       <p className="repository-section-copy">Your key is encrypted before storage, is never shown again, and is used only for your own runs. Revoke it at any time.</p>
       <form className="repository-register-form" onSubmit={submit} noValidate>
@@ -325,7 +325,7 @@ function CredentialsSection({ credentials }: { credentials: RepositoryCredential
             <li key={credential.credential_id} className="run-list-item">
               <span>{credential.provider === "openai" ? "OpenAI" : "Anthropic"} · <code>{credential.credential_id.slice(0, 8)}…</code></span>
               <time dateTime={credential.created_at}>added {formatDate(credential.created_at, { dateStyle: "medium" })}</time>
-              <button className="text-button" type="button" onClick={() => revokeMutation.mutate(credential.credential_id)} disabled={revokeMutation.isPending}>
+              <button className="text-button is-danger-quiet" type="button" onClick={() => revokeMutation.mutate(credential.credential_id)} disabled={revokeMutation.isPending}>
                 Revoke
               </button>
             </li>
@@ -395,7 +395,6 @@ export function RepositoriesPage() {
   return (
     <main id="main-content" tabIndex={-1} className="page-shell repositories-page">
       <section className="repositories-intro" aria-labelledby="repositories-title">
-        <p className="eyebrow">Settings</p>
         <h1 id="repositories-title">Repositories</h1>
         <p className="intro-copy">Connect a GitHub repository and choose the test profile and provider defaults for future tasks. Repository registration does not start a task.</p>
       </section>
@@ -406,7 +405,7 @@ export function RepositoriesPage() {
           <CredentialsSection credentials={credentials} />
           <section className="repository-register-section" aria-labelledby="register-repository-title">
             <div className="repository-section-heading">
-              <div><p className="eyebrow">GitHub</p><h2 id="register-repository-title">Register a repository</h2></div>
+              <div><h2 id="register-repository-title">Register a repository</h2></div>
             </div>
             <p className="repository-section-copy">Use the numeric repository ID from GitHub. Choose the test profile and optional defaults; saved credentials are selected by metadata only.</p>
             <aside className="repository-data-note" aria-label="How task data is handled">
@@ -464,7 +463,7 @@ export function RepositoriesPage() {
 
           <section className="repository-list-section" aria-labelledby="registered-repositories-title">
             <div className="repository-section-heading">
-              <div><p className="eyebrow">Your account</p><h2 id="registered-repositories-title">Registered repositories</h2></div>
+              <div><h2 id="registered-repositories-title">Registered repositories</h2></div>
               <button className="text-button" type="button" onClick={() => void Promise.all([repositoriesQuery.refetch(), credentialsQuery.refetch()])} disabled={repositoriesQuery.isFetching || credentialsQuery.isFetching}>
                 {repositoriesQuery.isFetching || credentialsQuery.isFetching ? "Refreshing…" : "Refresh list"}
               </button>

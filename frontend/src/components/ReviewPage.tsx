@@ -170,12 +170,12 @@ function ReviewForRun({ runId }: { runId: string }) {
   }, [paths, selectedPath]);
 
   if (reviewQuery.isPending || snapshotQuery.isPending) {
-    return <main id="main-content" tabIndex={-1} className="page-shell review-page"><p className="eyebrow">Candidate review</p><h1>Loading review</h1><p role="status">Loading the current review and run state…</p></main>;
+    return <main id="main-content" tabIndex={-1} className="page-shell review-page"><h1>Loading review</h1><p role="status">Loading the current review and run state…</p></main>;
   }
   if (reviewQuery.isError || !review || snapshotQuery.isError || !snapshotQuery.data) {
     return (
       <main id="main-content" tabIndex={-1} className="page-shell review-page">
-        <p className="eyebrow">Candidate review</p><h1>Review unavailable</h1>
+        <h1>Review unavailable</h1>
         {notice ? <p className="review-notice" role="status">{notice}</p> : null}
         <ErrorDisplay error={reviewQuery.error ?? snapshotQuery.error} title="Could not load the current review" />
         {snapshotQuery.data ? <p className="review-current-run" role="status">Latest run state: {formatLabel(snapshotQuery.data.status)} · revision {snapshotQuery.data.revision}</p> : null}
@@ -230,7 +230,7 @@ function ReviewForRun({ runId }: { runId: string }) {
   return (
     <main id="main-content" tabIndex={-1} className="page-shell review-page">
       <div className="review-page-heading">
-        <div><p className="eyebrow">Candidate review · {revisionLabel}</p><h1>Review the proposed changes</h1></div>
+        <div><h1>Review the proposed changes</h1><p className="page-meta">Candidate review · {revisionLabel}</p></div>
         <div className="review-heading-links">
           <a href="#decision-heading" className="review-skip-decision">Skip to decision</a>
           <Link to={`/runs/${encodeURIComponent(runId)}`} className="text-link">Run detail</Link>
@@ -239,7 +239,7 @@ function ReviewForRun({ runId }: { runId: string }) {
       <p className="review-run-line"><span>Run</span><code>{review.run_id}</code><span>Current state</span><strong>{formatLabel(snapshotQuery.data.status)}</strong></p>
 
       <section className="review-section" aria-labelledby="diff-heading">
-        <div className="review-section-heading"><div><p className="eyebrow">Candidate changes</p><h2 id="diff-heading">Files and diff</h2></div><span className="review-count">{paths.length} {paths.length === 1 ? "file" : "files"}</span></div>
+        <div className="review-section-heading"><div><h2 id="diff-heading">Files and diff</h2></div><span className="review-count">{paths.length} {paths.length === 1 ? "file" : "files"}</span></div>
         {review.diff.truncated ? <p className="review-notice" role="status">The displayed diff was shortened by the service. The manifest and changed path list remain complete.</p> : null}
         <div className="review-diff-layout">
           <nav className="review-file-nav" aria-label="Changed files">
@@ -256,7 +256,7 @@ function ReviewForRun({ runId }: { runId: string }) {
       </section>
 
       <section className="review-section" aria-labelledby="validation-heading">
-        <div className="review-section-heading"><div><p className="eyebrow">Validation evidence</p><h2 id="validation-heading">Baseline and candidate</h2></div><span className={`run-status ${review.evidence.classification === "passed" ? "run-status-positive" : review.evidence.classification.startsWith("passed") ? "run-status-waiting" : "run-status-negative"}`}>{formatLabel(review.evidence.classification)}</span></div>
+        <div className="review-section-heading"><div><h2 id="validation-heading">Baseline and candidate</h2></div><span className={`run-status ${review.evidence.classification === "passed" ? "run-status-positive" : review.evidence.classification.startsWith("passed") ? "run-status-waiting" : "run-status-negative"}`}>{formatLabel(review.evidence.classification)}</span></div>
         <div className="review-summary-facts"><div><dt>Regression on original</dt><dd>{formatLabel(review.evidence.regression_on_original)}</dd></div><div><dt>Changed paths</dt><dd>{review.evidence.changed_path_count}</dd></div><div><dt>Evidence version</dt><dd>{review.evidence.evidence_version}</dd></div></div>
         <div className="review-evidence-grid">
           <PhaseEvidence title="Baseline" phase={review.evidence.baseline} />
@@ -271,7 +271,7 @@ function ReviewForRun({ runId }: { runId: string }) {
       </section>
 
       <section className="review-section" aria-labelledby="manifest-heading">
-        <div className="review-section-heading"><div><p className="eyebrow">Immutable publication target</p><h2 id="manifest-heading">Manifest and resource limits</h2></div><span className="review-count">{review.revisions.remaining} revision{review.revisions.remaining === 1 ? "" : "s"} remaining</span></div>
+        <div className="review-section-heading"><div><h2 id="manifest-heading">Manifest and resource limits</h2></div><span className="review-count">{review.revisions.remaining} revision{review.revisions.remaining === 1 ? "" : "s"} remaining</span></div>
         <div className="review-digest"><dt>Manifest SHA-256</dt><dd><code>{review.manifest_sha256}</code></dd></div>
         <p className="review-expiry">Approval expires <time dateTime={review.approval.expires_at}>{formatTimestamp(review.approval.expires_at)}</time></p>
         <details className="manifest-details" open>
@@ -287,7 +287,7 @@ function ReviewForRun({ runId }: { runId: string }) {
       </section>
 
       <section className="review-decision-section" aria-labelledby="decision-heading">
-        <div className="review-section-heading"><div><p className="eyebrow">Approval</p><h2 id="decision-heading">Choose what happens next</h2></div><span className={`run-status ${canDecide ? "run-status-waiting" : "run-status-negative"}`}>{canDecide ? "Decision available" : "Decision unavailable"}</span></div>
+        <div className="review-section-heading"><div><h2 id="decision-heading">Choose what happens next</h2></div><span className={`run-status ${canDecide ? "run-status-waiting" : "run-status-negative"}`}>{canDecide ? "Decision available" : "Decision unavailable"}</span></div>
         {blockedMessage ? <p className="review-blocked" role="status">{blockedMessage}</p> : null}
         {notice ? <p className="review-notice" role="status" aria-live="polite">{notice}</p> : null}
         {decision.isError ? (
@@ -325,6 +325,6 @@ function ReviewForRun({ runId }: { runId: string }) {
 
 export function ReviewPage() {
   const { runId } = useParams();
-  if (!runId) return <main id="main-content" tabIndex={-1} className="page-shell review-page"><p className="eyebrow">Candidate review</p><h1>Review unavailable</h1><p>A run ID is required to open this page.</p></main>;
+  if (!runId) return <main id="main-content" tabIndex={-1} className="page-shell review-page"><h1>Review unavailable</h1><p>A run ID is required to open this page.</p></main>;
   return <ReviewForRun key={runId} runId={runId} />;
 }

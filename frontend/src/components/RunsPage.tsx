@@ -169,7 +169,7 @@ function NewTaskForm({
   return (
     <section className="repository-register-section" aria-labelledby="new-task-title">
       <div className="repository-section-heading">
-        <div><p className="eyebrow">Task</p><h2 id="new-task-title">Submit a task</h2></div>
+        <div><h2 id="new-task-title">Submit a task</h2></div>
       </div>
       <p className="repository-section-copy">
         Describe a small, bounded change. The repository, test profile and provider come from its registration.
@@ -278,7 +278,6 @@ export function RunsPage() {
   return (
     <main id="main-content" tabIndex={-1} className="page-shell repositories-page">
       <section className="repositories-intro" aria-labelledby="runs-title">
-        <p className="eyebrow">Workspace</p>
         <h1 id="runs-title">Tasks</h1>
         <p className="intro-copy">Submit a bounded coding task, follow its progress, and review the result before anything is published.</p>
       </section>
@@ -303,7 +302,7 @@ export function RunsPage() {
           ) : <p className="repository-message" role="status">Loading task setup…</p>}
           <section className="repository-list-section" aria-labelledby="run-list-title">
             <div className="repository-section-heading">
-              <div><p className="eyebrow">Your account</p><h2 id="run-list-title">Recent tasks</h2></div>
+              <div><h2 id="run-list-title">Recent tasks</h2></div>
               <button className="text-button" type="button" onClick={() => void runsQuery.refetch()} disabled={runsQuery.isFetching}>
                 {runsQuery.isFetching ? "Refreshing…" : "Refresh list"}
               </button>

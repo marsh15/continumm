@@ -16,12 +16,15 @@ Refero MCP research was unavailable for this task. The direct-build reference is
 
 | Decision | Source and role | Application |
 |---|---|---|
-| Light neutral canvas, near-black text, blue primary links/actions | Plan §10.5 is the dominant visual direction; blue stays an action accent | Neutral page and white status surface; blue appears only on links and keyboard focus |
-| Compact 14–16px interface type; monospace for codes/IDs | Plan §10.5 and bundled work-tool typography guidance | Dense status labels remain readable; API codes and request IDs use monospace |
-| Thin separators and one small radius | Plan §10.5 | Content groups rely on spacing and separators, not a grid of decorative cards |
-| Status uses text with semantic color | Plan §10.5 accessibility requirement | A process result says “Available”; errors include code, message, retry guidance, and request ID |
-| Keyboard focus, labelled structure, responsive stacking, reduced motion | Plan §10.5 and bundled craft guidance | Links use native anchors; focus is visible; health updates use announced status/error regions |
-| No bitmap imagery | The foundation screen has no image-led reference or product evidence | Keep the surface code-native and use no decorative illustration |
+| "Precision instrument" direction: warm paper canvas, ink text, one indigo-ink accent | Chosen in the 2026-11 console redesign; extends plan §10.5's restrained work-tool direction | Accent appears only on primary actions, links, the active nav icon and keyboard focus |
+| Left sidebar app shell with active navigation state | Console redesign; scanability for a multi-page work tool | `NavLink` sets `aria-current="page"`; below 860px the sidebar becomes a sticky top bar with a scrollable nav row |
+| Semantic tokens with light and dark palettes | Console redesign | `styles.css` defines `--canvas`, `--surface`, `--ink`, `--accent`, and positive/warning/danger triplets, with a `prefers-color-scheme: dark` palette; legacy names (`--blue`, `--red`) alias them |
+| Compact 13–15px interface type on the platform UI face; monospace only for IDs, digests and diffs | Plan §10.5 and work-tool typography guidance | Headings use weight and size, never section labels above headings; tabular numerals in data |
+| Hairline structure; panels only where data is grouped | Plan §10.5 | Facts and metrics render as one hairline-divided panel; sections are separated by spacing and a single rule |
+| Status as a tinted pill with a colored dot plus text | Plan §10.5 accessibility requirement | Color is never the only signal; active runs pulse unless reduced motion is requested |
+| Three button tiers | Console redesign | Primary (accent fill), secondary (neutral outline), destructive (red text trigger, solid red confirm step) |
+| Keyboard focus, labelled structure, responsive stacking, reduced motion | Plan §10.5 | Visible focus rings from the accent; one page-enter motion, removed under `prefers-reduced-motion` |
+| No bitmap imagery | No image-led reference or product evidence | Brand mark and nav icons are authored inline SVG |
 
 The status page keeps its compact live-check row. Run detail shows a causal timeline only for the run ID supplied in the URL and only from API responses. It must not gain sample runs, timeline entries, aggregate metrics, or success wording without corresponding API evidence.
 

@@ -37,13 +37,13 @@ export function AccountPage() {
           <h2 id="account-deletion-title">Delete account</h2>
           <p>Deleting your account revokes access to runs and saved keys and schedules content cleanup. GitHub and model providers may retain copies under their own policies.</p>
           <div className="run-delete-actions">
-            <button className="text-button" type="button" ref={trigger} hidden={confirming} onClick={() => {
+            <button className="text-button is-danger-quiet" type="button" ref={trigger} hidden={confirming} onClick={() => {
               setConfirming(true);
               requestAnimationFrame(() => confirm.current?.focus());
             }}>Delete account</button>
             {confirming ? (
               <>
-                <button className="text-button" type="button" ref={confirm} disabled={mutation.isPending} onClick={() => mutation.mutate()}>
+                <button className="text-button is-danger" type="button" ref={confirm} disabled={mutation.isPending} onClick={() => mutation.mutate()}>
                   {mutation.isPending ? "Deleting…" : "Confirm account deletion"}
                 </button>
                 <button className="text-button" type="button" disabled={mutation.isPending} onClick={() => {
