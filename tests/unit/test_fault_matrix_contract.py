@@ -8,7 +8,7 @@ def test_every_required_failure_has_local_evidence_or_an_explicit_deployed_proce
     root = Path(__file__).resolve().parents[2]
     matrix = json.loads((root / "docs/fault-matrix.json").read_text())
     section = (
-        (root / "tasks/plan.md")
+        (root / "docs/process/plan.md")
         .read_text()
         .split("### 13.2 Required failure matrix")[1]
         .split("### 13.3")[0]

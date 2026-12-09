@@ -110,3 +110,8 @@ for that client integration. Its only new transitive dependency is joserfc.
 `uv audit --locked --no-dev` and both npm audits found no known vulnerabilities
 on 17 October 2026. The full Python audit retains the previously documented
 [test-only pytest advisory and private-directory mitigation](credential-lifecycle.md#dependency-decision-and-audit).
+
+The OAuth client uses the pinned Pydantic-maintained HTTPX2 fork exposed by
+Authlib's async integration. The lock also resolves HTTPX2 for Anthropic and the
+Vercel SDK. Other application HTTP paths use the original HTTPX package.
+[HTTPX2 release metadata](https://pypi.org/project/httpx2/2.13.1/)

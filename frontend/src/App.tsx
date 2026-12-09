@@ -11,7 +11,7 @@ import { ServiceCheck } from "./components/ServiceCheck";
 import { RepositoriesPage } from "./components/RepositoriesPage";
 import { OperatorPage } from "./components/OperatorPage";
 
-function FoundationPage() {
+function StatusPage() {
   const live = useQuery({
     queryKey: ["health", "live"],
     queryFn: getLiveness,
@@ -34,10 +34,10 @@ function FoundationPage() {
   return (
     <main id="main-content" tabIndex={-1} className="page-shell status-page">
       <section className="intro" aria-labelledby="page-title">
-        <h1 id="page-title">The foundation is taking shape.</h1>
+        <h1 id="page-title">Service status</h1>
         <p className="intro-copy">
-          Continumm is building a service that helps developers turn bounded coding tasks into
-          reviewed pull requests. The public service has not launched.
+          Continumm turns bounded coding tasks into owner-reviewed pull requests.
+          This console is available for local use.
         </p>
         <p className="intro-copy">
           The local demonstration uses fixture-supplied changes and simulated publication;
@@ -48,7 +48,7 @@ function FoundationPage() {
       <section className="status-section" aria-labelledby="status-title">
         <div className="section-heading">
           <div className="status-summary">
-            <h2 id="status-title">Live checks</h2>
+            <h2 id="status-title">Health checks</h2>
             <p className={`status-summary-line tone-${summary.tone}`} aria-live="polite">
               <span className="status-summary-dot" aria-hidden="true" />
               {summary.text}
@@ -65,7 +65,7 @@ function FoundationPage() {
 
       <footer className="page-footer">
         <span>Continumm</span>
-        <span>Foundation status · {new Date().getFullYear()}</span>
+        <span>Local console · {new Date().getFullYear()}</span>
       </footer>
     </main>
   );
@@ -144,7 +144,7 @@ function UnknownPage() {
   return (
     <main id="main-content" tabIndex={-1} className="page-shell not-found">
       <p className="not-found-code" aria-hidden="true">404</p>
-      <h1>This page is not part of the current foundation.</h1>
+      <h1>Page not found</h1>
       <Link to="/" className="text-link">
         Return to service status
       </Link>
@@ -178,7 +178,6 @@ export function App() {
             <BrandMark />
             <span className="brand-name">Continumm</span>
           </Link>
-          <span className="not-launched">Not launched</span>
         </div>
         <nav className="app-navigation" aria-label="Main navigation">
           <NavLink to="/" end><StatusIcon /><span>Status</span></NavLink>
@@ -191,7 +190,7 @@ export function App() {
       </header>
       <div className="app-main">
       <Routes>
-        <Route path="/" element={<FoundationPage />} />
+        <Route path="/" element={<StatusPage />} />
         <Route path="/settings/repositories" element={<RepositoriesPage />} />
         <Route path="/settings/account" element={<AccountPage />} />
         <Route path="/operations" element={<OperatorPage />} />

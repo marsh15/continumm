@@ -1,9 +1,13 @@
 # Controlled demonstration (T34)
 
-T34 has a reproducible local journey and separate recovery experiments. Its live
-milestone remains open. The selected live target is Render, repository
-`marsh15/continumm`, and OpenAI. The owner confirmed that the services are not
-configured yet. No real provider call or GitHub publication is recorded here.
+The controlled demonstration exercises revision, exact approval, publication
+reconciliation, and worker recovery with deterministic fixtures. The live
+Render/OpenAI/GitHub workflow requires an isolated, owner-configured environment.
+
+The [console walkthrough](evidence/controlled-console-demo.mp4) shows Chromium
+captures from two browser fixtures. The first shows diff review, a revision
+request, and approval. The second shows the reconciliation interface finding a
+simulated pull request after an uncertain publication result.
 
 ## What the local cases demonstrate
 

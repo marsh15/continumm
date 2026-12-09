@@ -23,7 +23,7 @@ function renderApp(path = "/") {
   );
 }
 
-describe("foundation screen", () => {
+describe("service status screen", () => {
   it("shows a live process response and the typed readiness error with its request ID", async () => {
     vi.stubGlobal(
       "fetch",
@@ -50,7 +50,7 @@ describe("foundation screen", () => {
     renderApp();
 
     expect(
-      await screen.findByRole("heading", { name: "The foundation is taking shape." }),
+      await screen.findByRole("heading", { name: "Service status" }),
     ).toBeInTheDocument();
     expect(await screen.findByText("Available")).toBeInTheDocument();
     expect(
@@ -59,7 +59,7 @@ describe("foundation screen", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "f48f3a9a-5f95-4efa-8a67-b6eecafc9120",
     );
-    expect(screen.getByText(/The public service has not launched\./)).toBeInTheDocument();
+    expect(screen.getByText(/This console is available for local use\./)).toBeInTheDocument();
     expect(screen.getByText(/fixture-supplied changes and simulated publication/)).toBeInTheDocument();
     expect(screen.getByText(/Readiness checks database connectivity/)).toHaveTextContent(
       "it does not mean task submission or publication is available",
@@ -69,7 +69,7 @@ describe("foundation screen", () => {
   it("provides a real route fallback without suggesting product functionality", () => {
     renderApp("/future-product-page");
 
-    expect(screen.getByRole("heading", { name: "This page is not part of the current foundation." }))
+    expect(screen.getByRole("heading", { name: "Page not found" }))
       .toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Return to service status" })).toHaveAttribute(
       "href",

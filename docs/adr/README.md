@@ -1,6 +1,6 @@
 # Continumm architecture decisions
 
-These records distinguish user-confirmed direction from proposed implementation defaults. They form part of the proposed plan; no record asserts that its implementation exists or has passed tests.
+These records document the decisions behind the project. The [acceptance evidence map](../acceptance-evidence.md) links to implementation and verification.
 
 | Record | Decision |
 |---|---|

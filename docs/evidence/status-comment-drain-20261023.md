@@ -60,5 +60,5 @@ No automatic reset of a held unknown effect is provided.
 
 Real GitHub delivery, Render wake/sleep behavior, hosted fault procedures, the
 live T34 demonstration, four provider/profile runs and launch qualification
-remain open in the [completion guide](../../tasks/completion-guide.md). This
+remain open in the [completion guide](../process/completion-guide.md). This
 change closes the previously recorded local status-drain composition gap.

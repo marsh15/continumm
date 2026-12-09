@@ -1,6 +1,14 @@
-# Deployed launch qualification
+# Hosted qualification
 
-## Local foundation check — 21 November 2026
+Public hosted launch is outside the portfolio scope. The table below preserves
+the acceptance conditions for a future deployment, with local observations
+listed where available. The signature demo can run independently with public
+admission disabled.
+
+## Local verification history
+
+The [portfolio verification record](evidence/portfolio-verification-20261202.md)
+includes the current fresh-checkout checks, Chromium suite, and PostgreSQL demo.
 
 On reviewed base `9510352`, local `make check` passed with 949 backend tests,
 37 console tests and 31 Edge tests; 222 optional database tests were skipped.
@@ -27,32 +35,26 @@ passed on 27 November 2026 for commit `d3daf4e`. GitHub Actions verified the bui
 Chromium console tests, local demo and owner controls against a disposable
 runner-local PostgreSQL 17 service. Deployed qualification uses separate evidence.
 
-Status on 20 October 2026: **BLOCKED / NOT RUN**. Public admission remains off.
-The owner deferred T34's live demonstration until service setup is available.
-A local configuration-presence check found no runtime database, GitHub App ID/key,
-or Supabase URL/key. No secret values were inspected or recorded.
+## Deferred public hosted launch
 
-On 28 November 2026 the owner confirmed that an isolated hosted qualification
-environment is unavailable. The hosted gates below remain open.
+A hosted qualification environment was unavailable as of 28 November 2026.
+Qualification requires an isolated owner-configured Render, Supabase, GitHub
+App, managed sandbox, and model-provider environment.
 
-Local tests, rendered screenshots, fixture evaluations and queue benchmarks do
-not qualify a deployed release. The following must run against the actual
-owner-configured Render/Supabase/GitHub/sandbox/provider environment:
-
-| Gate | Evidence required | Current result |
+| Gate | Evidence required | Portfolio disposition and available evidence |
 |---|---|---|
-| Connectivity | Dated `make smoke-hosted` result and private object hash/cleanup proof | Not run |
-| Sandbox | Actual server-side timeout, API death and no stale result acceptance | Not run |
-| Sleep/wake | Render asleep while Edge ingress commits; bounded wake/drain | Not run |
-| Delivery recovery | Failed App deliveries, rate limits and inspection-history gap | Local fixtures only |
-| Restoration | Private object restoration and quarantine before writes | Local fixtures only |
-| OpenAI | One Python and one Node admitted-run smoke using owner BYOK | Not run |
-| Anthropic | One Python and one Node admitted-run smoke using owner BYOK | Not run |
-| Signature demo | Real generation, revision, exact approval and normal GitHub publication | T34 deferred |
-| Public lifecycle | Fresh account completes console and comment journeys | Not run |
-| Hidden correctness | Managed independent checker outside the writable workspace | CLI, service, fenced activity and observer implemented; hosted execution missing |
-| Adversarial corpus | Twelve deterministic tasks covering the required failure and attack classes | Local scripted coverage; model behavior unmeasured |
-| Final acceptance | Every acceptance item in `tasks/plan.md` evidenced | Open |
+| Connectivity | Dated `make smoke-hosted` result and private object hash/cleanup proof | Deferred. |
+| Sandbox | Actual server-side timeout, API death and no stale result acceptance | Deferred. |
+| Sleep/wake | Render asleep while Edge ingress commits; bounded wake/drain | Deferred. |
+| Delivery recovery | Failed App deliveries, rate limits and inspection-history gap | Deferred. Local fixtures only. |
+| Restoration | Private object restoration and quarantine before writes | Deferred. Local fixtures only. |
+| OpenAI | One Python and one Node admitted-run smoke using owner BYOK | Deferred. |
+| Anthropic | One Python and one Node admitted-run smoke using owner BYOK | Deferred. |
+| Signature demo | Real generation, revision, exact approval and normal GitHub publication | Deferred. Controlled T34 evidence is available. |
+| Public lifecycle | Fresh account completes console and comment journeys | Deferred. |
+| Hidden correctness | Managed independent checker outside the writable workspace | Deferred. CLI, service, fenced activity and observer implemented; hosted execution missing. |
+| Adversarial corpus | Twelve deterministic tasks covering the required failure and attack classes | Deferred. Local scripted coverage; model behavior unmeasured. |
+| Final acceptance | Every acceptance item in `docs/process/plan.md` evidenced | Deferred. |
 
 Before qualification, follow hosting, ingress, wake, credential, operator and
 retention setup documents. Keep `CONTINUUM_ENABLE_PUBLIC_ADMISSION=0`. Confirm

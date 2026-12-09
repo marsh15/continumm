@@ -53,7 +53,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
 - Remaining release work includes hosted integration and live qualification,
   browser entry for run-scoped provider keys, and authorized artifact downloads
   after publication. Public admission remains disabled. See the [completion
-  guide](completion-guide.md) and [release gates](../docs/release-qualification.md).
+  guide](completion-guide.md) and [release gates](../release-qualification.md).
 
 ## 21 November 2026 — controlled local foundation recheck
 
@@ -65,7 +65,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   builds and all 13 serial browser tests passed.
 - CI now includes a disposable PostgreSQL 17 service for the demo and approval
   denial boundary. Its first GitHub run is still unverified. The recorded
-  [clean local evidence](../docs/evidence/local-foundation-20261121.md) distinguishes
+  [clean local evidence](../evidence/local-foundation-20261121.md) distinguishes
   fixture behavior and remaining hosted gates; T34 live qualification stays open.
 - The existing lockfile update and untracked artifacts were preserved. Clean
   bootstrap still reports the committed `undici` dependency audit finding;
@@ -85,14 +85,14 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   passed both tests against disposable PostgreSQL 17.11. `make build` passed,
   and `make smoke-hosted` correctly refused this non-Render workstation.
   The temporary PostgreSQL container was removed. The operator confirmed Render
-  and Supabase projects are not set up; [hosted evidence](../docs/evidence/t03-hosted.md)
-  remains **NOT RUN**. Follow [hosting setup](../docs/hosting-setup.md) next.
+  and Supabase projects are not set up; [hosted evidence](../evidence/t03-hosted.md)
+  remains **NOT RUN**. Follow [hosting setup](../hosting-setup.md) next.
 - T04: local preparation complete; hosted proof remains pending. The pinned
   `vercel==0.11.6` adapter uses exact session handles, bounded output/file streams,
   immutable image configuration and explicit smoke IDs. `make check` passed with
   66 backend tests, 2 optional PostgreSQL skips and 3 frontend tests; `make build`
   passed. The disabled smoke target refused before SDK calls. No Vercel calls
-  were made. [Hosted evidence](../docs/evidence/t04-hosted.md) remains **NOT RUN**.
+  were made. [Hosted evidence](../evidence/t04-hosted.md) remains **NOT RUN**.
 - T05: local preparation complete; hosted acceptance remains pending. The Deno
   receiver verifies bounded raw bodies before parsing and acknowledges only a
   committed inbox result. Private migration metadata, column-limited ingress
@@ -100,7 +100,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   integration passed, including duplicate/conflict/lost-ack and permission cases.
   `make check` passed with 68 backend tests, 3 optional integration skips,
   3 frontend tests and 14 Deno tests; `make build` passed. The disposable database
-  container was removed. [Hosted evidence](../docs/evidence/t05-hosted.md) is
+  container was removed. [Hosted evidence](../evidence/t05-hosted.md) is
   **NOT RUN**.
 - T06: local preparation complete; hosted acceptance remains pending. The fenced
   DB-ticket dispatcher checks pending work, backoff and capacity holds. The
@@ -110,7 +110,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   passed with 83 Python tests, 4 expected environment skips, 3 frontend tests and
   21 Edge tests; `make build` passed. The separate T06 PostgreSQL integration
   passed, and its database/API fixtures were removed. The cron SQL remains
-  unexecuted locally and hosted. [Hosted evidence](../docs/evidence/t06-hosted.md)
+  unexecuted locally and hosted. [Hosted evidence](../evidence/t06-hosted.md)
   is **NOT RUN**; `last_successful_drain_at` remains null until a real consumer
   commits a drain.
 - T07: local persistence complete. Private runtime tables enforce explicit states,
@@ -120,7 +120,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   and downgrade/re-upgrade. `make check build-package` passed with 83 Python
   tests, 5 expected integration environment skips, 3 frontend tests and 21 Edge
   tests. The separate T07 integration passed and its container was removed.
-  See [runtime setup](../docs/runtime-persistence.md). Hosted gates remain open.
+  See [runtime setup](../runtime-persistence.md). Hosted gates remain open.
 - T08: local atomic activity transitions complete. Accepted result, state, event,
   and next job commit together in run/step/job lock order. Exact replay adopts
   a receipt; changed intent conflicts. Dedicated PostgreSQL 17 tests passed late
@@ -157,7 +157,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   101 Python tests (8 expected integration environment skips), and package build
   passed; unchanged frontend/Edge checks passed with 3/21 tests. The owned
   fixture was removed and unrelated containers preserved. Hosted gates remain
-  open. See [runtime setup](../docs/runtime-persistence.md).
+  open. See [runtime setup](../runtime-persistence.md).
 - T13 onward: pending their declared dependencies.
 
 ## 12 October 2026
@@ -200,7 +200,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   integration environment skips) and package build passed. The idle-SSE
   connection acknowledgment fix was separately committed and pushed. All owned
   apps/clusters and private retained credentials were removed.
-  [Local evidence](../docs/evidence/checkpoint-d-local.md).
+  [Local evidence](../evidence/checkpoint-d-local.md).
 
 - T13: local repository preflight implemented. Numeric repository/commit/profile
   identities, fail-closed trusted authorization, fixed-origin bounded metadata
@@ -211,7 +211,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   concurrent reservations and migration rollback. Full local checks and package
   build passed; final focused regression totals are in the preflight evidence.
   Live GitHub App verification remains pending T33.
-  [Contract and local verification](../docs/repository-preflight.md).
+  [Contract and local verification](../repository-preflight.md).
 
 - T14: canonical source archives complete locally. Deterministic strict USTAR
   inside gzip preserves permitted executable modes; separate archive and
@@ -220,7 +220,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   extension records, unsafe/colliding paths, cache directories, corrupt gzip,
   noncanonical metadata and malformed endings fail closed. The archive target
   passed 51 tests; Python formatting, lint, typing, regression tests and package
-  build passed. [Format contract](../docs/canonical-archives.md).
+  build passed. [Format contract](../canonical-archives.md).
 
 ## 13 October 2026
 
@@ -234,12 +234,12 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   suite passed 243 tests (14 optional integration environment skips), and
   formatting, lint, typing and package build passed. Storage HTTP clients now
   use transport-only test injection without ambient credentials or proxies.
-  [Local evidence](../docs/checkpoint-storage.md). Hosted Storage remains pending.
+  [Local evidence](../checkpoint-storage.md). Hosted Storage remains pending.
 
 - Checkpoint E: complete locally through the T15 PostgreSQL/HTTP fixture proof.
   Exact reconstruction, rejected uncommitted uploads and corrupt/missing-object
   attention are covered without substituting local files for committed state.
-  [Evidence](../docs/evidence/checkpoint-e-local.md). Hosted restoration is pending.
+  [Evidence](../evidence/checkpoint-e-local.md). Hosted restoration is pending.
 
 - T16: managed allocation accounting complete locally. Migration 10 records
   stable attempts, explicit provider-period pools, full compute reservations and
@@ -250,7 +250,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   proof passed; 41 focused tests and 267 Python regression tests passed (15
   optional integration environment skips), along with formatting, lint, typing
   and package build. Legacy unaccounted CLI mutations now fail closed.
-  [Local contract and verification](../docs/sandbox-allocation-accounting.md).
+  [Local contract and verification](../sandbox-allocation-accounting.md).
   Hosted allocation is still pending.
 
 - T17: Python profile complete locally. The pinned CPython 3.13.12 image recipe
@@ -262,7 +262,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   Python suite passed 300 tests (15 optional integration environment skips), with
   formatting, lint, typing and package build passing. Image publication and the
   actual managed fixture are pending; cumulative run output accounting belongs
-  to T30. [Contract and verification](../docs/python-execution-profile.md).
+  to T30. [Contract and verification](../python-execution-profile.md).
 
 ## 14 October 2026
 
@@ -274,7 +274,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   suite passed 359 tests (15 optional integration environment skips), along with
   formatting, lint, typing and package build. Independent review found no local
   blocker. Docker was unavailable; image build/publication and managed fixture
-  acceptance remain pending. [Contract](../docs/node-execution-profile.md).
+  acceptance remain pending. [Contract](../node-execution-profile.md).
 
 - T19: typed source tools and policy complete locally. Strict requests and trusted
   permission intersections govern verified in-memory archives; patches create
@@ -283,7 +283,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   discovery is bounded and fails closed on unsupported forms. Twenty-eight
   policy tests and nine source tests passed, together with 400 Python regression
   tests (15 optional integration environment skips), formatting, lint, typing
-  and package build. [Contract](../docs/source-file-tools.md).
+  and package build. [Contract](../source-file-tools.md).
 
 ## 15 October 2026
 
@@ -296,7 +296,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   tests, two preparation tests, nineteen Python adapter tests and thirty-four
   Node adapter tests passed. The full Python suite passed 434 tests (15 optional
   database environment skips), with formatting, lint, typing and package build.
-  [Contract and code review guide](../docs/candidate-validation.md). Hosted
+  [Contract and code review guide](../candidate-validation.md). Hosted
   execution remains pending. Evidence acceptance uses the existing fenced T08
   caller; T21 worker orchestration has not started.
 
@@ -310,7 +310,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   existing T15 PostgreSQL checkpoint proof passed. The full Python suite passed
   438 tests with 24 optional database cases skipped. Formatting, lint, typing and
   package build passed. The dedicated database instance was stopped and removed.
-  [Recovery contract and evidence](../docs/workspace-recovery.md).
+  [Recovery contract and evidence](../workspace-recovery.md).
 
 - Checkpoint G: complete locally through T21 process recovery, T20 immutable
   validation and the existing archive/source-tool security fixtures. Hosted
@@ -327,7 +327,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   The full Python suite passed 439 tests with 33 optional database cases skipped;
   formatting, lint, typing and package build passed. Live adapters and full
   cumulative model token limits remain later tasks.
-  [Contract and evidence](../docs/scripted-agent-loop.md).
+  [Contract and evidence](../scripted-agent-loop.md).
 
 - T23: credential encryption and BYOK lifecycle complete locally. AES-256-GCM
   binds owner/provider/scope/run/credential/version; saved keys require explicit
@@ -339,7 +339,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   Python suite passed 448 tests with 34 optional database cases skipped;
   formatting, lint, typing and package build passed. Runtime dependency audit
   found no advisories. A dev-only pytest advisory and its private-directory
-  mitigation are recorded in the [credential contract](../docs/credential-lifecycle.md).
+  mitigation are recorded in the [credential contract](../credential-lifecycle.md).
   No live keys, provider calls or public credential routes were used.
 
 - T24: OpenAI adapter complete locally. The pinned official Responses SDK uses
@@ -351,7 +351,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   The full Python suite passed 457 tests (37 optional database cases skipped),
   with formatting, lint, typing and package build passing. The live task gate
   remains pending: eval-live fails closed until the controlled admitted-run
-  harness exists. [Contract](../docs/openai-adapter.md).
+  harness exists. [Contract](../openai-adapter.md).
 
 - T25: Anthropic adapter complete locally. The official Messages SDK uses the
   pinned Sonnet model, disabled retries, strict sequential tools and one-use
@@ -362,7 +362,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   PostgreSQL cases. The full Python suite passed 473 tests (40 optional database
   cases skipped), with formatting, lint, typing and package build passing.
   Live Anthropic execution remains pending; eval-live fails closed without the
-  controlled admitted-run harness. [Contract](../docs/anthropic-adapter.md).
+  controlled admitted-run harness. [Contract](../anthropic-adapter.md).
 
 - T26: cumulative model limits and durable context complete locally. A run pins
   task inputs, tool schemas and exact model at its first turn preparation.
@@ -380,7 +380,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   providers' two-turn tool/result flows. Package and frontend production builds
   passed. Docker verification remains pending because its daemon is unavailable.
   No live or paid provider call was made. The disposable database was removed.
-  [Limits and context contract](../docs/model-limits.md).
+  [Limits and context contract](../model-limits.md).
 
 ## 16 October 2026
 
@@ -406,7 +406,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   verification. Repository facts/access default to fail closed until the T29
   live verifier; T27 adds no public route or GitHub writes. Docker, real-provider
   approval flows and hosted release evidence remain pending. No paid provider
-  call was made. [Approval contract](../docs/approvals.md).
+  call was made. [Approval contract](../approvals.md).
 
 - T28: candidate review interface and bounded rework complete locally. The
   authenticated review query verifies manifest/evidence hashes and pinned source
@@ -433,7 +433,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   identity, service and CSRF/origin boundaries; T29 must provide live sessions
   and GitHub authorization. Docker, hosted integration and real-provider review
   remain pending; no paid provider or GitHub mutation was made.
-  [Review contract and verification](../docs/review-interface.md).
+  [Review contract and verification](../review-interface.md).
 
 ## 17 October 2026
 
@@ -466,7 +466,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   review. Real GitHub consent/installations, production proxy/cookie behavior,
   hosted verification and Docker remain pending. No live credentials, paid
   provider request or Git publication was used. [Configuration and trust
-  boundaries](../docs/github-authorization.md).
+  boundaries](../github-authorization.md).
 
 - T30: local external-operation ledger complete. Migration `20261017_19` adds
   owner-isolated immutable intent, dispatch ownership and append-only observations.
@@ -486,7 +486,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   backend checks were repeated after the expiry error refinement and test updates
   with the same result. A read-only Luna/high review found no remaining T30
   blocker. No live remote mutation was made; hosted verification remains pending.
-  [Ledger contract and limitations](../docs/external-operation-ledger.md).
+  [Ledger contract and limitations](../external-operation-ledger.md).
 
 - T31: local deterministic Git and managed-branch publication complete. The
   trusted service rebuilds the frozen archive into exact approved Git objects,
@@ -508,7 +508,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   API generation/types, 21 edge tests and frontend build passed. Disposable
   PostgreSQL was removed. No live publication API call was made. PR creation,
   workflow wiring and hosted verification remain later work.
-  [Publication contract and local limits](../docs/github-branch-publication.md).
+  [Publication contract and local limits](../github-branch-publication.md).
 
 ## 18 October 2026
 
@@ -531,7 +531,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   All 22 frontend tests, API generation/types, 21 edge tests and frontend build
   passed. Disposable PostgreSQL was removed. No live PR API call was made;
   attention UI, end-to-end workflow wiring and hosted proof remain later tasks.
-  [PR publication contract and local limits](../docs/github-pr-publication.md).
+  [PR publication contract and local limits](../github-pr-publication.md).
 
 - T33: external attention and cancellation display complete. The run-detail panel
   independently displays unresolved publication, legacy dispatch, reservation and
@@ -549,7 +549,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   review/auth cases, 23 frontend tests, generated API checks and 9 browser cases.
   Desktop/mobile visual review preserved the existing product layout without
   overflow. No live GitHub publication or hosted proof was performed.
-  [Attention interface and limits](../docs/external-attention.md).
+  [Attention interface and limits](../external-attention.md).
 
 - T34 preparation: added guarded `make demo-local` and `make test-faults` commands
   with private, bounded JSON evidence. Five separate local cases passed: actual
@@ -566,10 +566,10 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   `marsh15/continumm`; the owner confirmed these services are not configured.
   A clean-commit rerun at `832aa42` passed all five demonstration cases and
   the three-case guarded fault target; its JSON report records local-only proof
-  with no live execution. [Report](../docs/evidence/t34-local.json).
+  with no live execution. [Report](../evidence/t34-local.json).
   T34 remains incomplete: no live provider patch/PR or hosted recovery was
   performed, and the complete model workflow is not wired. T35 has not started.
-  [Local evidence and remaining gates](../docs/evidence/t34-demonstration.md).
+  [Local evidence and remaining gates](../evidence/t34-demonstration.md).
 
 - T34 publication-worker slice: implemented exact-run queue claims, bounded async
   dispatch with heartbeats, a model/tool dispatcher using trusted resolvers, and
@@ -585,7 +585,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   PostgreSQL worker/completion cases. Broader publication/approval/rework checks
   passed after fixing a test fixture that violated the active-account limit.
   Independent Luna/high review found no blocker. No live or paid calls were made.
-  [Worker scope and remaining composition](../docs/activity-runner.md).
+  [Worker scope and remaining composition](../activity-runner.md).
 
 - T34 persisted-input slice: added an owner- and lease-fenced resolver for turns
   whose model/context/schema were already pinned by a trusted `prepare_turn`.
@@ -646,7 +646,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   database skips), three real PostgreSQL security cases, 27 component tests,
   11 browser tests, formatting/lint/typing and backend/frontend builds. Visual
   checks passed at desktop, 390- and 320-pixel viewports. No live account/provider
-  actions were taken. [Contract](../docs/repository-onboarding.md).
+  actions were taken. [Contract](../repository-onboarding.md).
 
 - T36 atomic admission: added a default-off owner API with strict source schemas,
   fresh numeric GitHub issue/actor/App checks, immutable selections and atomic
@@ -659,7 +659,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   lifecycle paths, 27 component tests, 11 browser tests, lint/format/typing across
   89 source files, OpenAPI export and backend/frontend builds. The coordinated
   credential-revocation race passed after fixing lock order. No live dispatch or
-  hosted bootstrap was performed. [Contract and bootstrap](../docs/run-admission.md).
+  hosted bootstrap was performed. [Contract and bootstrap](../run-admission.md).
 
 - T37 GitHub command intake: exact first-line parser, current owner write/App
   access and live-comment comparison, registration/account-age checks and atomic
@@ -671,7 +671,7 @@ The canonical scope is [plan.md](plan.md); acceptance criteria remain in
   formatting/lint/typing across 90 source files, and wheel/source builds. T37
   provides an injectable trusted intake boundary; inbox draining, command effects
   and status comments remain for subsequent tasks. No external mutations occurred.
-  [Contract](../docs/github-commands.md).
+  [Contract](../github-commands.md).
 
 Local implementation is complete through T33 and T35–T44, with the local portions
 of T45–T47 verified and T48 partially implemented. T34's live demonstration
@@ -683,7 +683,7 @@ The requested implementation workers use `gpt-6-luna` with `high` reasoning.
 
 The foundation was additionally built from a fresh clone of committed revision
 `0134299` using `make bootstrap build-package build-frontend`.
-[Build evidence](../docs/evidence/foundation-build.md) closes the first item in
+[Build evidence](../evidence/foundation-build.md) closes the first item in
 Checkpoint A; its hosted items remain open.
 
 T03 review corrections include request-scoped credentials, private-origin and
@@ -699,7 +699,7 @@ the suite. A transient Docker Hub 502 required a build retry.
   marker reconciliation and content/account expiry checks. Nine PostgreSQL cases
   and four mocked GitHub adapter tests passed. Public admission remains disabled;
   public inbox draining and T34 workflow composition remain deferred.
-  [Contract](../docs/github-command-execution.md).
+  [Contract](../github-command-execution.md).
 
 - T39 failed-delivery recovery: five-minute Cron tickets drive a bounded Edge
   scan with durable cursor/watermark overlap, per-GUID deduplication, rate-limit
@@ -707,7 +707,7 @@ the suite. A transient Docker Hub 502 required a build retry.
   restricted login separates recovery from ingress/wake. Thirty Edge tests
   (21 existing and nine recovery) and one PostgreSQL adapter/migration case passed;
   no GitHub requests or hosted deployment occurred.
-  [Setup and evidence boundaries](../docs/github-delivery-recovery.md).
+  [Setup and evidence boundaries](../github-delivery-recovery.md).
 
 - T40 retention/deletion: DB-time content expiry gates deny reads immediately; work deadlines
   fence execution while preserving the seven-day terminal history window. Owner deletion revokes sessions/GitHub tokens/provider keys and
@@ -717,7 +717,7 @@ the suite. A transient Docker Hub 502 required a build retry.
   remain visible. Three PostgreSQL lifecycle/API cases, four object-adapter tests,
   and the eight generated transition cases including legacy-schema teardown
   passed. The latest combined retention/export run passed four cases.
-  [Retention contract](../docs/retention.md).
+  [Retention contract](../retention.md).
 
 - T41 interface quality: existing visual direction retained; added keyboard skip
   navigation, route focus, descriptive titles, forced-color focus treatment and
@@ -725,7 +725,7 @@ the suite. A transient Docker Hub 502 required a build retry.
   and thirteen Chromium tests passed, including 320/390/1280-pixel containment.
   Real rendered synthetic-fixture screenshots were inspected and retained. These
   checks do not claim the deferred hosted public journey is qualified.
-  [Rendered evidence](../docs/evidence/t41-ui.md).
+  [Rendered evidence](../evidence/t41-ui.md).
 
 - T42 operator controls: a dedicated least-privilege database login serves an
   immutable-ID-allowlisted, read-only operations view and audited local controls.
@@ -734,7 +734,7 @@ the suite. A transient Docker Hub 502 required a build retry.
   browser/GitHub authorization. PostgreSQL checks proved control serialization
   and denial of credential/session/raw-body/task reads and direct audit writes.
   Frontend typing and 29 component tests passed. No force-complete path exists.
-  [Operator procedures](../docs/operator-runbooks.md).
+  [Operator procedures](../operator-runbooks.md).
 
 - T43 portable recovery: owner-scoped allowlisted state and verified archives
   are encrypted with a separate AES-256-GCM key, journaled, limited to two local
@@ -744,7 +744,7 @@ the suite. A transient Docker Hub 502 required a build retry.
   private quarantine. No production database import or mutation enablement is
   implemented. The combined retention/export PostgreSQL target passed four
   cases; final core verification passed 22 tests including current head and
-  legacy-schema teardown. [Recovery scope](../docs/backup-restore.md).
+  legacy-schema teardown. [Recovery scope](../backup-restore.md).
 
 - T44 generated invariants: eight fixed seeds exercise sixteen production-service
   operations each, plus competing result/cancel transactions. Every step checks
@@ -752,7 +752,7 @@ the suite. A transient Docker Hub 502 required a build retry.
   traces are retained and deletion-minimized against fresh runs. All eight
   PostgreSQL cases passed in final core verification. I01–I20 are mapped to
   named existing boundary suites; bounded generation is not an exhaustive proof.
-  [Invariant ledger](../docs/runtime-invariants.md).
+  [Invariant ledger](../runtime-invariants.md).
 
 - Final retention/security corrections: migration 30 restores immutable active
   content despite cleanup grants, permits only exact deletion-time redactions,
@@ -761,27 +761,27 @@ the suite. A transient Docker Hub 502 required a build retry.
   accounts. The complete local failure matrix passed 190 tests without skips;
   another 25 credential/authentication/corrupt-history tests passed. Six lifecycle
   and export checks prove deletion plus the seven-day terminal window.
-  [Security scope](../docs/security-verification.md).
+  [Security scope](../security-verification.md).
 
 - T45 local failure laboratory: all 37 plan rows have a named local test or an
   explicit deployment procedure. Twenty-one serial local groups passed 190 tests
   with zero skips, proving 31 rows. Process death, paused stale writes, lost PR
   responses and cross-channel races retain authoritative JUnit observations. Six
   deployment-only rows are explicitly NOT_RUN and remain release blockers.
-  [Runner and scope](../docs/fault-laboratory.md).
+  [Runner and scope](../fault-laboratory.md).
 
 - T46 local adversarial verification: account/command isolation, credential and
   authentication proofs, archive/tool denial and browser security checks passed.
   The fault laboratory exposed the active-manifest cleanup-grant regression;
   migration 30 fixes it and its related privacy boundaries. No live qualification
-  or exhaustive audit is claimed. [Evidence scope](../docs/security-verification.md).
+  or exhaustive audit is claimed. [Evidence scope](../security-verification.md).
 
 - T47 reproducible local measurements: nine trials with 12 jobs each compare
   one/two/four worker threads and a sequential in-memory baseline. Raw timings,
   statement counts, relation sizes, source/runtime provenance and forced lease
   reclaim measurements are retained. All trials passed; results show variance
   rather than guaranteed scaling. No model/sandbox or hosted performance claim
-  is made. [Report](../docs/benchmarks.md).
+  is made. [Report](../benchmarks.md).
 
 - T48 partial: a bounded twelve-case Python/Node trusted-fixture pipeline uses
   production archive/edit boundaries and hidden checks outside the writable
@@ -789,7 +789,7 @@ the suite. A transient Docker Hub 502 required a build retry.
   provenance retained. This measures harness behavior, not model coding ability.
   All four live provider/language smokes are NOT_RUN; the live command remains
   fail-closed pending T34's admitted-workflow composition and service setup.
-  [Fixture evidence](../docs/evaluation.md).
+  [Fixture evidence](../evaluation.md).
 
 ### Final local verification — 20 October 2026
 
@@ -800,14 +800,14 @@ the suite. A transient Docker Hub 502 required a build retry.
 - A fresh local clone of `af6e85f` passed
   `make bootstrap build-package build-frontend`; no environment secrets were copied.
 - All five local demonstration cases passed at `af6e85f` with documentation edits
-  present. [Raw local evidence](../docs/evidence/final-local-demo.json) retains its
+  present. [Raw local evidence](../evidence/final-local-demo.json) retains its
   dirty-worktree provenance and makes no live-provider claim.
-- [Fault report](../docs/evidence/t45-local-fault-matrix.json), benchmark and
+- [Fault report](../evidence/t45-local-fault-matrix.json), benchmark and
   evaluation reports preserve their original measurement provenance. Local
   Markdown link checks and independent documentation review passed.
 - T49's documentation/status package is complete locally; its signature demo
   remains deferred with T34. T48 live model evaluation and T50 deployed acceptance
-  remain open. See [release gates](../docs/release-qualification.md).
+  remain open. See [release gates](../release-qualification.md).
 
 ### T34 follow-up — admitted baseline preparation
 
@@ -822,7 +822,7 @@ the suite. A transient Docker Hub 502 required a build retry.
 - This is a trusted handler primitive. Production GitHub source fetching,
   admission-to-model/source-pin initialization, worker registration and policy
   composition remain open. No hosted/provider proof or public admission change.
-- Added an [acceptance evidence map](../docs/acceptance-evidence.md) covering every
+- Added an [acceptance evidence map](../acceptance-evidence.md) covering every
   final launch criterion, with local evidence and outstanding release experiments.
 - Final `make check` passed: 678 backend tests, 189 optional database skips,
   29 console tests and 30 Edge tests; Ruff and mypy (99 source files) passed.
@@ -870,7 +870,7 @@ the suite. A transient Docker Hub 502 required a build retry.
 - Final `make check build-package` passed: 702 backend tests with 195 optional
   database skips, 29 console tests, 30 Edge tests, Ruff, mypy (101 source files),
   and wheel/source builds. No live GitHub/provider requests were made.
-- [Acquisition contract](../docs/source-acquisition.md). Worker registration and
+- [Acquisition contract](../source-acquisition.md). Worker registration and
   trusted tool-policy composition remain open; T34/T48 live qualification is
   still deferred and public admission remains disabled.
 
@@ -894,7 +894,7 @@ the suite. A transient Docker Hub 502 required a build retry.
   not a live model result or sandbox validation.
 - Production resource construction, the full workflow CLI and deployed/provider
   qualification remain open. Public admission stays disabled.
-  [Composition contract](../docs/workflow-composition.md).
+  [Composition contract](../workflow-composition.md).
 - Verification passed: 52 combined targeted tests with no skips, including the
   seven policy PostgreSQL cases and the three-job registry flow. Final
   `make check build-package` passed with 705 backend tests, 203 optional database
@@ -916,7 +916,7 @@ the suite. A transient Docker Hub 502 required a build retry.
   retention modes. It preserves run/job/time bounds and sanitized receipts and
   cleans created clients/pools on errors or cancellation. The narrower existing
   publication command remains available. Configuration and usage are documented
-  in [the activity runner guide](../docs/activity-runner.md) and `.env.example`.
+  in [the activity runner guide](../activity-runner.md) and `.env.example`.
 - Verification passed: 77 combined targeted tests with no skips; final
   `make check build-package` passed with 723 backend tests, 205 optional database
   skips, 29 console tests, 30 Edge tests, Ruff and mypy (105 source files), and
@@ -959,7 +959,7 @@ the suite. A transient Docker Hub 502 required a build retry.
 - No live provider, GitHub or sandbox calls were made. The managed hidden-check
   API, broader adversarial deterministic corpus and actual four provider/profile
   smokes remain open. Public admission stays disabled.
-  [Harness contract and limits](../docs/evaluation.md).
+  [Harness contract and limits](../evaluation.md).
 
 
 ### 21 October 2026 — T48 deterministic failure and authorization corpus
@@ -978,7 +978,7 @@ the suite. A transient Docker Hub 502 required a build retry.
 - Verification: 14 focused tests and all twelve actual runner cases passed their
   expected outcomes; full backend suite 750 passed, 208 optional database skips.
   Ruff format/lint, mypy (106 source files) and wheel/source builds passed.
-- [Raw measured report](../docs/evidence/t48-adversarial-deterministic.json)
+- [Raw measured report](../evidence/t48-adversarial-deterministic.json)
   retains base commit and dirty-worktree provenance. No live model, network or
   managed sandbox work ran. This verifies scripted boundaries, not model prompt
   injection resistance or managed hidden correctness. T48 live and hidden-oracle
@@ -1004,13 +1004,13 @@ the suite. A transient Docker Hub 502 required a build retry.
   passed 29 console tests, 30 Edge tests, Ruff and mypy (107 source files).
   Wheel/source builds passed after final code changes; 32 affected local document
   links and both measured implementation hashes verified.
-- [Measured local comparison report](../docs/evidence/t48-application-hidden-checks.json)
+- [Measured local comparison report](../evidence/t48-application-hidden-checks.json)
   retains base commit/dirty provenance and records managed checks as `not_run`.
   This adds the comparison contract and local transport integration only. Fresh
   managed execution, operator accounting, accepted evidence and live report
   integration remain open; no model/network/sandbox calls were made. Existing
   live readiness and publication behavior are unchanged. See the
-  [contract and remaining integration](../docs/hidden-checks.md).
+  [contract and remaining integration](../hidden-checks.md).
 
 
 ### 21 October 2026 — T48 managed hidden-probe execution service
@@ -1037,7 +1037,7 @@ the suite. A transient Docker Hub 502 required a build retry.
 - Both amd64 profile images built. Trusted literal probes passed inside local
   UID-10001 containers with immutable helpers, a read-only root filesystem and
   no networking. Node runtime identity also passed under those restrictions.
-  [Measured local image evidence](../docs/evidence/t48-local-image-probes.json)
+  [Measured local image evidence](../evidence/t48-local-image-probes.json)
   records local IDs, source hashes and honest zero managed/provider/model calls.
 - Verification: 91 focused tests passed after the npm fix; final backend suite
   passed 832 tests with 208 optional database skips. Ruff, mypy (110 source files),
@@ -1112,7 +1112,7 @@ the suite. A transient Docker Hub 502 required a build retry.
   execution calls refused with exit 2 before service setup.
 - No provider, managed sandbox or GitHub call was made. All local CLI plumbing
   is implemented; actual hosted qualification and owner-deferred T34 remain open.
-  See the [operator file schema and invocation](../docs/hidden-suite-files.md).
+  See the [operator file schema and invocation](../hidden-suite-files.md).
 
 ## 22 October 2026 — completion guide: bounded wake execution
 
@@ -1137,8 +1137,8 @@ the suite. A transient Docker Hub 502 required a build retry.
   draining (still incomplete) from the existing reconciled publisher. Admission
   qualification needs an isolated restricted deployment; the public flag stays off.
 - Hosted setup, T34, four live provider/profile runs, deployed faults and launch
-  qualification remain open. See the [local completion report](../docs/evidence/completion-20261022.md)
-  and [bounded worker operations](../docs/bounded-wake-worker.md).
+  qualification remain open. See the [local completion report](../evidence/completion-20261022.md)
+  and [bounded worker operations](../bounded-wake-worker.md).
 - Full fault matrix on the implementation commit: 21 groups / 190 cases passed,
   31 local rows verified and six deployed rows still unrun. The dated raw report
   is linked from the completion evidence; no hosted fault result was inferred.
@@ -1164,8 +1164,8 @@ the suite. A transient Docker Hub 502 required a build retry.
 - Package, frontend and container builds passed, including an offline non-root
   import smoke. The container completed on a bounded retry after a registry
   download stall. Hosted delivery remains unproved and both execution/admission
-  flags remain disabled. See the [dated verification report](../docs/evidence/status-comment-drain-20261023.md)
-  and [status-drain operator guide](../docs/status-comment-drain.md).
+  flags remain disabled. See the [dated verification report](../evidence/status-comment-drain-20261023.md)
+  and [status-drain operator guide](../status-comment-drain.md).
 
 ## 19 November 2026 — console journey gaps closed locally
 

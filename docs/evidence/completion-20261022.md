@@ -53,7 +53,7 @@ checked-in deployment configuration.
 
 ## Remaining gates
 
-The [completion guide](../../tasks/completion-guide.md) remains authoritative for
+The [completion guide](../process/completion-guide.md) remains authoritative for
 hosted steps. Render, Supabase, GitHub App/OAuth, sandbox and owner provider-key
 setup is still needed. T34's live patch/revision/approval/PR, four T48 live
 provider/profile runs, deployed fault/restore procedures and release qualification

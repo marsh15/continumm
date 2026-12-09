@@ -64,4 +64,4 @@ Public comments contain run identity, status, revision, console link and the
 public approval binding when applicable. They do not contain prompts, task
 content, diffs, validation output, credentials or provider responses. Live
 GitHub delivery and deployed sleep/recovery behavior remain gates in the
-[completion guide](../tasks/completion-guide.md).
+[completion guide](process/completion-guide.md).

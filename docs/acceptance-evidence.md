@@ -1,17 +1,16 @@
 # Final acceptance evidence map
 
-This maps every item in [plan §16.3](../tasks/plan.md#163-public-launch-checklist)
-to implementation evidence and the remaining release proof. It is a navigation
-index, not a launch certificate. Public admission remains disabled; the plan's
-launch checkboxes remain open until the deployed gates are measured.
+This maps every item in [plan §16.3](process/plan.md#163-public-launch-checklist)
+to local evidence and to the experiments for optional hosted qualification.
+The hosted checks in the final column are outside the local portfolio scope.
 
-| Acceptance item | Local implementation and evidence | Remaining release proof |
+| Acceptance item | Local implementation and evidence | Deferred hosted qualification |
 |---|---|---|
 | Both repository profiles | [Python](python-execution-profile.md), [Node](node-execution-profile.md); `tests/integration/test_repository_preflight.py`, `test_candidate_validation.py` | Both profiles in the composed, admitted live workflow |
 | Both real provider adapters | [OpenAI](openai-adapter.md), [Anthropic](anthropic-adapter.md); `tests/integration/test_provider_agent_loop.py` | Four actual provider/language smokes; fixture transports do not establish provider availability |
 | Twenty core invariants | [Invariant map](runtime-invariants.md); `tests/properties/test_runtime_invariants.py` | Revisit evidence after composition changes; bounded exploration is not exhaustive proof |
-| Required failure outcomes | [Fault laboratory](fault-laboratory.md), [raw local report](evidence/t45-local-fault-matrix.json) | Six deployed scenarios remain NOT_RUN |
-| New-user web and command journeys | [Console](frontend.md), [command execution](github-command-execution.md); browser and cross-channel tests | Inbox drain and complete workflow composition; fresh-account hosted journeys |
+| Required failure outcomes | [Fault laboratory](fault-laboratory.md), [raw local report](evidence/t45-local-fault-matrix.json) | Run the six deployed fault scenarios |
+| New-user web and command journeys | [Console](frontend.md), [command execution](github-command-execution.md); browser and cross-channel tests | Verify deployed inbox draining and exercise both fresh-account journeys |
 | Account isolation | [Security verification](security-verification.md); `tests/security`, owner-scoped integration tests | Review the composed deployment identities, storage and routes |
 | Sandbox timeout after API death | [Sandbox setup](sandbox-setup.md), [allocation accounting](sandbox-allocation-accounting.md) | Actual managed sandbox experiment with API process absent |
 | Unknown effects cannot bypass limits | [Effect ledger](external-operation-ledger.md), [model budgets](model-limits.md), [allocations](sandbox-allocation-accounting.md) | Actual provider/sandbox unknown-outcome observations within configured allowances |

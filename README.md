@@ -1,16 +1,48 @@
 # Continumm
 
-Continumm turns bounded coding tasks into GitHub pull requests that a repository
-owner can review before publication. The React console registers repositories,
-previews task inputs, streams run events, and lets owners review a validated
-candidate, request changes, or approve the exact patch. Runs use owner-provided
-OpenAI or Anthropic credentials and pinned Python or Node.js test profiles.
+Continumm is a reference implementation for turning bounded coding tasks into
+owner-approved GitHub pull requests. A durable worker checkpoints the run, tests
+a candidate against a pinned baseline, and hands the diff and evidence to a
+React console. The repository owner can request a revision or approve the exact
+candidate before the system writes a branch or opens a PR.
 
-**Pre-launch.** The API, console, durable worker, and publication flows have
-local verification. Public admission is disabled by default. Live model runs,
-managed sandbox behavior, and GitHub publication on the hosted stack still need
-qualification. See [service status](STATUS.md), [implementation progress](tasks/progress.md),
-and [release gates](docs/release-qualification.md).
+Continumm is the product name. The Python package is `continuum-api`, and
+configuration uses the `CONTINUUM_` prefix.
+
+[Case study](docs/case-study.md) · [Controlled demo](docs/demonstration.md) ·
+[Documentation](docs/README.md)
+
+## Console
+
+![Candidate review showing a fixture diff and baseline and candidate test results.](docs/evidence/screenshots/review-desktop.png)
+
+[Controlled console walkthrough (MP4)](docs/evidence/controlled-console-demo.mp4) ·
+[Mobile candidate review](docs/evidence/screenshots/review-390.png) ·
+[Reconciliation](docs/evidence/screenshots/reconciliation-desktop.png) ·
+[Local status](docs/evidence/screenshots/status-1440.png) ·
+[Mobile status](docs/evidence/screenshots/status-390.png) ·
+[Repository setup](docs/evidence/screenshots/repositories-1440.png) ·
+[Mobile repository setup](docs/evidence/screenshots/repositories-390.png)
+
+## What the project demonstrates
+
+- **Exact approval.** The owner approves a manifest tied to the candidate, validation evidence, and publication target. [Approval contract](docs/approvals.md)
+- **Recovery after worker loss.** Expiring leases and fencing reject stale writes. Replacement workers resume from committed checkpoints. [Runtime invariants](docs/runtime-invariants.md)
+- **Recovery after a lost GitHub response.** A durable operation ledger records an uncertain remote outcome and reconciles against observed GitHub state before reporting success. [Publication ledger](docs/external-operation-ledger.md)
+
+The local evidence includes [20 property-tested runtime invariants](docs/runtime-invariants.md),
+[a five-case recovery and publication demonstration](docs/evidence/local-foundation-20261121.md),
+and [measured PostgreSQL queue benchmarks](docs/benchmarks.md). The current
+portfolio checkout passed 959 Python tests, 48 console unit tests, 33 Edge tests,
+and 14 Chromium tests. [Verification record](docs/evidence/portfolio-verification-20261202.md)
+
+## Scope and limits
+
+The reference implementation runs locally. Controlled demonstrations use
+scripted changes and simulated remote effects. Live model generation, managed
+sandbox behavior, and real GitHub publication require an owner-configured
+environment. Public hosting and admission are outside the portfolio scope.
+[Hosted qualification](docs/release-qualification.md)
 
 ## Quick start
 
@@ -87,7 +119,7 @@ validates candidates before owner-approved GitHub publication.](docs/architectur
 | [`profiles/`](profiles/) | Python and Node.js sandbox profile images and trusted test inputs |
 | [`tests/`](tests/) | Python unit, integration, security, fault, and evaluation tests |
 | [`scripts/`](scripts/) · [`tools/edge/`](tools/edge/) | Local verification, OpenAPI generation, demos, and the pinned Deno toolchain |
-| [`docs/`](docs/) · [`tasks/`](tasks/) | Runbooks, architecture decisions, acceptance evidence, and the implementation plan |
+| [`docs/`](docs/) · [`docs/process/`](docs/process/) | Runbooks, architecture decisions, acceptance evidence, and the implementation plan |
 
 ## Verify and build
 
@@ -126,3 +158,7 @@ runbooks. The [architecture decisions](docs/adr/README.md) explain the durable
 runtime and authorization boundaries. The
 [acceptance evidence map](docs/acceptance-evidence.md) tracks local proof and
 remaining deployed checks.
+
+## License
+
+[MIT](LICENSE)

@@ -254,18 +254,6 @@ samp {
   display: block;
 }
 
-.not-launched {
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  line-height: 1;
-  padding: 4px 7px;
-  white-space: nowrap;
-}
-
 .app-navigation {
   display: grid;
   gap: 2px;
@@ -461,10 +449,6 @@ samp {
 
   .sidebar-top {
     padding: 0;
-  }
-
-  .sidebar-top .not-launched {
-    display: none;
   }
 
   .app-navigation {
@@ -2462,11 +2446,6 @@ h2 {
     gap: 10px;
   }
 
-  .not-launched {
-    font-size: 9px;
-    padding: 4px 6px;
-  }
-
   .review-page {
     width: min(100% - 32px, 1160px);
     padding-top: 27px;
@@ -2730,7 +2709,7 @@ main:focus-visible {
   padding-top: clamp(32px, 6vh, 56px);
 }
 
-/* Status (foundation) page: the one place type gets room to speak. */
+/* Service status page: the one place type gets room to speak. */
 .app-main .intro h1 {
   max-width: 18ch;
   font-size: clamp(32px, 4.4vw, 48px);

@@ -3,7 +3,7 @@
 **Purpose:** implement the small GitHub webhook receiver in T05.  
 **State:** local implementation is complete after T04 commit `c995aac`; hosted acceptance is **NOT RUN** because no Continumm Supabase project/webhook fixture is configured.
 
-The canonical acceptance criteria are in [T05](../tasks/todo.md#t05--durable-webhook-ingress-spike), with the durable-inbox requirements in [plan §9.6](../tasks/plan.md#96-durable-webhook-ingress), the wake policy in [plan §4.4](../tasks/plan.md#44-wake-and-scheduling-policy), and database invariants in [plan §5.2](../tasks/plan.md#52-database-invariants).
+The canonical acceptance criteria are in [T05](process/todo.md#t05--durable-webhook-ingress-spike), with the durable-inbox requirements in [plan §9.6](process/plan.md#96-durable-webhook-ingress), the wake policy in [plan §4.4](process/plan.md#44-wake-and-scheduling-policy), and database invariants in [plan §5.2](process/plan.md#52-database-invariants).
 
 ## Proposed minimum design
 

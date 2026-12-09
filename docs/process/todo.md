@@ -1,6 +1,6 @@
 # Continumm — Implementation Backlog
 
-**Status:** Implementation started on 11 October 2026; see [progress](progress.md) for verification and pending gates.  
+**Status:** Implementation history beginning 11 October 2026. See the [local evidence](../acceptance-evidence.md) and [deferred hosted checks](#deferred-public-hosted-launch).  
 **Specification:** [Canonical plan](plan.md).  
 **Prepared:** 10 October 2026.
 
@@ -8,12 +8,12 @@
 
 Work in dependency order. Each task is a focused implementation slice, normally touching one module and its tests. Split a task before implementation if it requires unrelated changes or more than one focused session. Do not replace a failed test with a weaker assertion to pass a checkpoint.
 
-The commands below are the backlog command contract. T01–T02 establish bootstrap, development, checks, targeted tests, UI tests and builds; later commands are added with their owning tasks. Authentication and bounded workflow workers are implemented locally; hosted qualification remains pending.
+The commands below are the backlog command contract. T01–T02 establish bootstrap, development, checks, targeted tests, UI tests and builds; later commands are added with their owning tasks. The current scope and evidence are described in the [README](../../README.md#scope-and-limits).
 
 | Command | Contract |
 |---|---|
-| make bootstrap | Install locked backend and frontend development dependencies |
-| make dev | Start the local authenticated development app and worker |
+| make bootstrap | Install the locked Python, console, and Edge development tools |
+| make dev | Start the local FastAPI process with development defaults |
 | make check | Formatting checks, Python/TypeScript typing, and deterministic tests |
 | make test-target TARGET=tests/path.py | Run the named pytest file using uv |
 | make test-integration | PostgreSQL-backed integration suite |
@@ -51,49 +51,42 @@ All tasks additionally require relevant documentation updates, no secret exposur
 
 - **Dependencies:** T01.
 - **Scope:** Medium; deployment descriptor, database adapter, storage adapter, smoke test.
-- **Progress:** Local preparation and verification complete; hosted acceptance is pending provider setup. See [progress](progress.md) and [hosting instructions](../docs/hosting-setup.md).
-- [ ] Prove Render Free can connect to Supabase through the selected pooler, commit a row, and upload/download a private object.
-- [ ] Record free-plan eligibility, payment/overage settings, memory baseline, and account-specific limits without enabling paid fallback.
+- **Progress:** Local preparation and verification complete; hosted acceptance is pending provider setup. See [progress](progress.md) and [hosting instructions](../hosting-setup.md).
+- [Deferred qualification items](#deferred-public-hosted-launch)
 - **Verify:** make smoke-hosted with a controlled fixture; retain a redacted evidence report.
 
 ### Checkpoint A — Basic feasibility
 
-- [x] Backend and static UI build from a fresh checkout. See [build evidence](../docs/evidence/foundation-build.md).
-- [ ] Hosted database and private object access are proven.
-- [ ] No provider account setting violates the operator's spending constraint.
+- [x] Backend and static UI build from a fresh checkout. See [build evidence](../evidence/foundation-build.md).
+- [Deferred qualification items](#deferred-public-hosted-launch)
 
 ### T04 — Managed sandbox lifecycle spike
 
 - **Dependencies:** T03.
 - **Scope:** Medium; sandbox adapter skeleton and hosted smoke tests.
-- **Progress:** Local adapter and opt-in fixture preparation verified; hosted lifecycle and killed-client timeout proof remain pending. See [sandbox setup](../docs/sandbox-setup.md).
-- [ ] Create a named session with limits, run a harmless fixture, stream files, and stop/destroy it.
-- [ ] Demonstrate a server-side timeout after the client/API process is killed and verify no credentials are available inside.
+- **Progress:** Local adapter and opt-in fixture preparation verified; hosted lifecycle and killed-client timeout proof remain pending. See [sandbox setup](../sandbox-setup.md).
+- [Deferred qualification items](#deferred-public-hosted-launch)
 - **Verify:** make smoke-hosted; inspect remote allocation state and redacted evidence.
 
 ### T05 — Durable webhook ingress spike
 
 - **Dependencies:** T03.
 - **Scope:** Medium; tiny edge handler, inbox migration, signature tests, deployment configuration.
-- **Progress:** Local receiver, private migration and real PostgreSQL integration verified; deployed ingress and sleeping-Render proof remain pending. See [ingress setup](../docs/ingress-setup.md).
-- [ ] Verify HMAC over raw bytes and commit an inbox entry before acknowledging; reject oversized or invalid payloads.
-- [ ] Show that a duplicate delivery and lost acknowledgment do not duplicate the stored event, including when Render is asleep.
+- **Progress:** Local receiver, private migration and real PostgreSQL integration verified; deployed ingress and sleeping-Render proof remain pending. See [ingress setup](../ingress-setup.md).
+- [Deferred qualification items](#deferred-public-hosted-launch)
 - **Verify:** make test-target TARGET=tests/integration/test_webhook_inbox.py; make smoke-hosted.
 
 ### T06 — Work-triggered wake spike
 
 - **Dependencies:** T05.
 - **Scope:** Medium; wake function, schedule, authenticated drain endpoint and tests.
-- **Progress:** Local fenced dispatcher, authenticated receipt/status boundary and opt-in bounded inbox/workflow drain verified. Hosted cron, cold-start and suspension evidence remain pending. See [wake setup](../docs/wake-setup.md).
-- [ ] Wake the backend only for actionable work, with backoff and no idle keepalive.
-- [ ] Simulate quota suspension and database unavailability without reporting successful processing.
+- **Progress:** Local fenced dispatcher, authenticated receipt/status boundary and opt-in bounded inbox/workflow drain verified. Hosted cron, cold-start and suspension evidence remain pending. See [wake setup](../wake-setup.md).
+- [Deferred qualification items](#deferred-public-hosted-launch)
 - **Verify:** make test-target TARGET=tests/integration/test_wake_dispatch.py; make smoke-hosted.
 
 ### Checkpoint B — Deployment viability
 
-- [ ] Actual isolation, remote timeout, artifact transfer, inbox commit, and wake behavior are recorded.
-- [ ] Failed feasibility checks block public rollout instead of triggering an unapproved provider substitution.
-- [ ] The supported deployment is reproducible from configuration and documented manual account setup.
+- [Deferred qualification items](#deferred-public-hosted-launch)
 
 ## Phase 1 — Durable runtime
 
@@ -161,7 +154,7 @@ All tasks additionally require relevant documentation updates, no secret exposur
 - [x] SIGKILL recovery and paused-stale-worker rejection are separate successful demonstrations.
 - [x] A timeline shows what committed, what was rejected, and what resumed.
 - [x] Model or GitHub integrations are not required to prove the queue.
-- **Evidence:** [Local Checkpoint D process recovery proof](../docs/evidence/checkpoint-d-local.md).
+- **Evidence:** [Local Checkpoint D process recovery proof](../evidence/checkpoint-d-local.md).
 
 ## Phase 2 — Safe workspace execution
 
@@ -171,7 +164,7 @@ All tasks additionally require relevant documentation updates, no secret exposur
 - **Scope:** Medium; repository adapter, profile definitions and eligibility tests.
 - [x] Pin a repository/commit and enforce visibility, size, file type, package source and profile boundaries.
 - [x] Metadata-only preflight is rate/byte bounded; unsupported repositories fail before model calls or sandbox allocation.
-- **Evidence:** [Local preflight contract and verification](../docs/repository-preflight.md); 49 unit tests and a dedicated PostgreSQL 17 quota/cache/RLS proof. Live GitHub App verification remains fail closed until T33.
+- **Evidence:** [Local preflight contract and verification](../repository-preflight.md); 49 unit tests and a dedicated PostgreSQL 17 quota/cache/RLS proof. Live GitHub App verification remains fail closed until T33.
 - **Verify:** make test-target TARGET=tests/unit/test_repository_eligibility.py.
 
 ### T14 — Canonical archives and manifests
@@ -180,7 +173,7 @@ All tasks additionally require relevant documentation updates, no secret exposur
 - **Scope:** Medium; archive module and adversarial unit tests.
 - [x] Produce/verify separate archive and canonical tree digests while preserving permitted executable bits.
 - [x] Reject traversal, links, special files, duplicate/case-colliding paths and expansion bombs.
-- **Evidence:** [Canonical format and local verification](../docs/canonical-archives.md); 51 adversarial unit tests, including bounded single-member gzip and raw USTAR header verification without filesystem extraction.
+- **Evidence:** [Canonical format and local verification](../canonical-archives.md); 51 adversarial unit tests, including bounded single-member gzip and raw USTAR header verification without filesystem extraction.
 - **Verify:** make test-target TARGET=tests/unit/test_archives.py.
 
 ### T15 — Committed checkpoint storage
@@ -189,7 +182,7 @@ All tasks additionally require relevant documentation updates, no secret exposur
 - **Scope:** Medium; artifact/checkpoint migration, storage service and tests.
 - [x] Upload and verify before the fenced reference transaction.
 - [x] Reserve upload bytes and handle orphan/unknown upload, missing object, bad digest, and a late stale uploader.
-- **Evidence:** [Checkpoint storage contract and local proof](../docs/checkpoint-storage.md); private HTTP fixtures plus a dedicated PostgreSQL 17 integration target. Hosted storage remains pending.
+- **Evidence:** [Checkpoint storage contract and local proof](../checkpoint-storage.md); private HTTP fixtures plus a dedicated PostgreSQL 17 integration target. Hosted storage remains pending.
 - **Verify:** make test-target TARGET=tests/integration/test_checkpoints.py.
 
 ### Checkpoint E — Artifact correctness
@@ -197,7 +190,7 @@ All tasks additionally require relevant documentation updates, no secret exposur
 - [x] Reconstructed trees match committed manifests exactly.
 - [x] Neither upload success alone nor a worker's local files count as durable progress.
 - [x] Corruption produces a visible attention state.
-- **Evidence:** [Local artifact correctness proof](../docs/evidence/checkpoint-e-local.md). Actual hosted Storage restoration remains pending.
+- **Evidence:** [Local artifact correctness proof](../evidence/checkpoint-e-local.md). Actual hosted Storage restoration remains pending.
 
 ### T16 — Sandbox allocation accounting
 
@@ -205,7 +198,7 @@ All tasks additionally require relevant documentation updates, no secret exposur
 - **Scope:** Medium; allocation persistence, adapter lifecycle and tests.
 - [x] Reserve before creation and correlate remote allocation with a stable attempt identity.
 - [x] Unknown creation or stop retains capacity; replacement waits for observed termination, never a local-time assumption about a delayed request.
-- **Evidence:** [Allocation accounting and local proof](../docs/sandbox-allocation-accounting.md); dedicated PostgreSQL 17 and fake SDK/provider tests. Hosted allocation remains pending.
+- **Evidence:** [Allocation accounting and local proof](../sandbox-allocation-accounting.md); dedicated PostgreSQL 17 and fake SDK/provider tests. Hosted allocation remains pending.
 - **Verify:** make test-target TARGET=tests/integration/test_sandbox_allocations.py.
 
 ### T17 — Python profile
@@ -214,7 +207,7 @@ All tasks additionally require relevant documentation updates, no secret exposur
 - **Scope:** Medium; pinned profile image/setup and profile tests.
 - [x] Implement supported hash-pinned wheel installation, defined local-source paths and bounded pytest; verify locally with synthetic fixtures.
 - [x] Implement and locally verify the active-session policy transition, required deny-all probe and rejection of install/build-hook-dependent projects.
-- **Evidence:** [Python profile contract and local verification](../docs/python-execution-profile.md). Image publication and actual managed fixture smoke remain pending; Checkpoint F is open.
+- **Evidence:** [Python profile contract and local verification](../python-execution-profile.md). Image publication and actual managed fixture smoke remain pending; Checkpoint F is open.
 - **Verify:** make test-target TARGET=tests/adapters/test_python_profile.py; hosted fixture smoke.
 
 ### T18 — Node profile
@@ -223,14 +216,12 @@ All tasks additionally require relevant documentation updates, no secret exposur
 - **Scope:** Medium; pinned Node image/setup and profile tests.
 - [x] Implement and locally verify script-disabled npm ci and the documented bounded test command.
 - [x] Reject workspaces, unsupported sources and detected native/browser requirements; enforce deny-all test egress for external-service-dependent tests.
-- **Evidence:** [Node profile contract and local verification](../docs/node-execution-profile.md). Image build/publication and actual managed fixture smoke remain pending; Checkpoint F is open.
+- **Evidence:** [Node profile contract and local verification](../node-execution-profile.md). Image build/publication and actual managed fixture smoke remain pending; Checkpoint F is open.
 - **Verify:** make test-target TARGET=tests/adapters/test_node_profile.py; hosted fixture smoke.
 
 ### Checkpoint F — Supported execution
 
-- [ ] Both language profiles work in the actual managed environment.
-- [ ] Remote commands stop when the control plane disappears.
-- [ ] Setup and retries consume the same finite run reservation.
+- [Deferred qualification items](#deferred-public-hosted-launch)
 
 ### T19 — Typed file tools and policy
 
@@ -238,7 +229,7 @@ All tasks additionally require relevant documentation updates, no secret exposur
 - **Scope:** Medium; tool schemas, policy module and tests.
 - [x] Implement bounded archive-backed list/read/literal-search/apply-patch/diff tools with protected paths.
 - [x] Deny arbitrary shell/network tools, known credential paths, dependency/CI edits and baseline test/harness changes.
-- **Evidence:** [Source tools and policy](../docs/source-file-tools.md); pure synthetic tests. Durable tool orchestration and cumulative budgets remain assigned to later tasks.
+- **Evidence:** [Source tools and policy](../source-file-tools.md); pure synthetic tests. Durable tool orchestration and cumulative budgets remain assigned to later tasks.
 - **Verify:** make test-target TARGET=tests/unit/test_tool_policy.py.
 
 ### T20 — Validation on immutable candidates
@@ -255,7 +246,7 @@ All tasks additionally require relevant documentation updates, no secret exposur
 - **Scope:** Medium; activity orchestration and process tests.
 - [x] Resume from the last committed checkpoint after kills before/after upload and commit.
 - [x] Late sandbox output cannot overwrite a newer authoritative result.
-- **Evidence:** [Local worker checkpoint recovery proof](../docs/workspace-recovery.md); ten PostgreSQL/process cases and three allocation-identity tests. Hosted recovery remains pending.
+- **Evidence:** [Local worker checkpoint recovery proof](../workspace-recovery.md); ten PostgreSQL/process cases and three allocation-identity tests. Hosted recovery remains pending.
 - **Verify:** make test-target TARGET=tests/faults/test_workspace_recovery.py.
 
 ### Checkpoint G — Recoverable tools
@@ -263,7 +254,7 @@ All tasks additionally require relevant documentation updates, no secret exposur
 - [x] Real process failures do not lose committed source changes.
 - [x] Candidate validation cannot change publication bytes.
 - [x] All filesystem/security fixture cases have explicit outcomes.
-- **Evidence:** [Local recovery and security fixture outcomes](../docs/workspace-recovery.md), including the T20 immutable-candidate proof. Actual managed execution and publication remain pending.
+- **Evidence:** [Local recovery and security fixture outcomes](../workspace-recovery.md), including the T20 immutable-candidate proof. Actual managed execution and publication remain pending.
 
 ## Phase 3 — Agent and human review
 
@@ -273,7 +264,7 @@ All tasks additionally require relevant documentation updates, no secret exposur
 - **Scope:** Medium; turn/invocation persistence, scripted adapter and tests.
 - [x] Persist intent, complete response, stable call IDs, sequential tools and accepted results.
 - [x] Recovery reuses committed responses; partial responses never dispatch tools.
-- **Evidence:** [Scripted durable agent loop](../docs/scripted-agent-loop.md); ten dedicated PostgreSQL/scripted cases, including process death, multi-turn patch lineage, malformed responses, unknown outcomes, quotas and RLS. No live inference is used.
+- **Evidence:** [Scripted durable agent loop](../scripted-agent-loop.md); ten dedicated PostgreSQL/scripted cases, including process death, multi-turn patch lineage, malformed responses, unknown outcomes, quotas and RLS. No live inference is used.
 - **Verify:** make test-target TARGET=tests/integration/test_agent_loop.py.
 
 ### T23 — Credential encryption and BYOK lifecycle
@@ -282,7 +273,7 @@ All tasks additionally require relevant documentation updates, no secret exposur
 - **Scope:** Medium; credential service, settings and security tests.
 - [x] Authenticated encryption binds owner/provider/scope and supports key-version rotation.
 - [x] Saved and per-run keys are redacted, revocable, and unavailable to tools or traces.
-- **Evidence:** [Credential lifecycle contract and local proof](../docs/credential-lifecycle.md); synthetic cryptographic tests and a dedicated PostgreSQL 17 lifecycle/RLS/lease-expiry proof. Public credential routes and live provider wiring remain later tasks.
+- **Evidence:** [Credential lifecycle contract and local proof](../credential-lifecycle.md); synthetic cryptographic tests and a dedicated PostgreSQL 17 lifecycle/RLS/lease-expiry proof. Public credential routes and live provider wiring remain later tasks.
 - **Verify:** make test-target TARGET=tests/security/test_credentials.py.
 
 ### T24 — OpenAI adapter
@@ -296,8 +287,7 @@ All tasks additionally require relevant documentation updates, no secret exposur
 ### Checkpoint H — Durable model boundary
 
 - [x] A scripted response can survive process loss without another inference.
-- [ ] One real OpenAI task completes through controlled tools.
-- [ ] No credential appears in stored or displayed artifacts.
+- [Deferred qualification items](#deferred-public-hosted-launch)
 
 ### T25 — Anthropic adapter
 
@@ -327,7 +317,7 @@ All tasks additionally require relevant documentation updates, no secret exposur
 
 - [x] Approved digest equals the independently validated candidate (local verified archives and independent Git proof).
 - [x] Stale/expired/conflicting approval never dispatches publication (local PostgreSQL authorization proof; live publication remains pending).
-- [ ] Both live providers use the same policy and runtime boundaries.
+- [Deferred qualification items](#deferred-public-hosted-launch)
 
 ### T28 — Review interface and bounded rework
 
@@ -391,16 +381,16 @@ Deferred by the owner on 19 October 2026; continue T35 and later tasks first.
 
 - **Dependencies:** T25, T28, T32, T33.
 - **Scope:** Medium; controlled demo script and end-to-end fixtures.
-- [ ] Complete a real-provider patch, revision, approval and normal GitHub publication.
+- [Deferred qualification items](#deferred-public-hosted-launch)
 - [x] Demonstrate actual worker death, stale-owner rejection and lost-response reconciliation separately (local controlled fixtures).
 - **Verify:** make test-faults; controlled live demo with recorded evidence.
-- **Status:** Local recovery evidence, exact source acquisition, admission-bound inputs, validation/freeze handlers, and the fixed workflow registry with persisted tool policy are implemented. The production resource builder and opt-in full workflow CLI are implemented. Live service setup and qualification remain open. Public admission remains disabled. [Evidence](../docs/evidence/t34-demonstration.md); [composition](../docs/workflow-composition.md).
+- **Status:** Local recovery evidence, exact source acquisition, admission-bound inputs, validation/freeze handlers, and the fixed workflow registry with persisted tool policy are implemented. The production resource builder and opt-in full workflow CLI are implemented. Live service setup and qualification remain open. Public admission remains disabled. [Evidence](../evidence/t34-demonstration.md); [composition](../workflow-composition.md).
 
 ### Checkpoint K — Portfolio demonstration
 
-- [ ] A reviewer can see a complete product journey and original recovery mechanisms.
-- [ ] This is the 2–3 month target milestone; it is not automatic authorization to open public signup.
-- [ ] Unmeasured performance and unimplemented public features are labelled accurately.
+- [x] The controlled fixture journey demonstrates revision, approval, publication reconciliation, and worker recovery. [Evidence](../evidence/local-foundation-20261121.md)
+- [x] Public admission remains disabled by default. [Scope](../../README.md#scope-and-limits)
+- [x] The benchmark and qualification guide describe their evidence limits. [Benchmark](../benchmarks.md) · [Hosted qualification](../release-qualification.md)
 
 ## Phase 5 — Public application and GitHub commands
 
@@ -411,7 +401,7 @@ Deferred by the owner on 19 October 2026; continue T35 and later tasks first.
 - [x] A new user connects an eligible repository and can update explicit provider/profile defaults; trusted setup handoff claims one original submission (public comment admission follows T36/T37).
 - [x] Another account cannot list or use its registrations, keys, runs or artifacts.
 - **Verify:** make test-target TARGET=tests/security/test_account_isolation.py; make test-e2e.
-- **Status:** Onboarding API/UI and trusted original-submission handoff implemented. [Contract and evidence](../docs/repository-onboarding.md).
+- **Status:** Onboarding API/UI and trusted original-submission handoff implemented. [Contract and evidence](../repository-onboarding.md).
 
 ### T36 — Public admission and quotas
 
@@ -420,7 +410,7 @@ Deferred by the owner on 19 October 2026; continue T35 and later tasks first.
 - [x] Enforce active-account/global queue limits and reserve before sandbox/model dispatch.
 - [x] Rejected work does not spend; unknown work remains charged; operator/public pools and cross-period reservations remain conservative.
 - **Verify:** make test-target TARGET=tests/integration/test_admission.py.
-- **Status:** Atomic admission and default-off API implemented; no live dispatch enabled. [Contract and bootstrap](../docs/run-admission.md).
+- **Status:** Atomic admission and default-off API implemented; no live dispatch enabled. [Contract and bootstrap](../run-admission.md).
 
 ### T37 — GitHub command parsing and actor policy
 
@@ -432,9 +422,7 @@ Deferred by the owner on 19 October 2026; continue T35 and later tasks first.
 
 ### Checkpoint L — Public command safety
 
-- [ ] Public visibility never substitutes for write authorization.
-- [ ] A collaborator cannot spend another user's provider key.
-- [ ] Concurrent console/comment submissions create one active issue run.
+- [Deferred qualification items](#deferred-public-hosted-launch)
 
 ### T38 — Cross-channel decisions and status comments
 
@@ -442,7 +430,7 @@ Deferred by the owner on 19 October 2026; continue T35 and later tasks first.
 - **Scope:** Medium; shared command handlers, comment adapter and tests.
 - [x] Approve/reject/changes/cancel follow the exact same transitions in browser and comments.
 - [x] Status-comment creation has stable identity/reconciliation and never exposes private run content.
-- **Composition:** the wake worker now includes a bounded status-effect drain with persisted cooldowns and lookup-only unknown-effect reconciliation. Hosted delivery remains unproved; see [status-comment drain](../docs/status-comment-drain.md).
+- **Composition:** the wake worker now includes a bounded status-effect drain with persisted cooldowns and lookup-only unknown-effect reconciliation. Hosted delivery remains unproved; see [status-comment drain](../status-comment-drain.md).
 - **Verify:** make test-target TARGET=tests/integration/test_cross_channel_decisions.py.
 
 ### T39 — Failed-delivery recovery
@@ -464,9 +452,7 @@ Deferred by the owner on 19 October 2026; continue T35 and later tasks first.
 
 ### Checkpoint M — Complete public lifecycle
 
-- [ ] Web and GitHub paths include onboarding, credentials, review and publication.
-- [ ] Deletion/expiry/revocation cannot be bypassed by a stale page or old comment.
-- [ ] Storage and quota pressure have clear visible outcomes.
+- [Deferred qualification items](#deferred-public-hosted-launch)
 
 ### T41 — Product quality and accessibility
 
@@ -495,9 +481,7 @@ Deferred by the owner on 19 October 2026; continue T35 and later tasks first.
 
 ### Checkpoint N — Operability
 
-- [ ] Operator can explain and recover each supported pause/failure class.
-- [ ] Backup limitations and retention semantics match the implemented behavior.
-- [ ] Restoring old state cannot immediately repeat external publication.
+- [Deferred qualification items](#deferred-public-hosted-launch)
 
 ## Phase 6 — Evidence and release
 
@@ -513,7 +497,7 @@ Deferred by the owner on 19 October 2026; continue T35 and later tasks first.
 
 - **Dependencies:** T21, T32, T38, T39, T44.
 - **Scope:** Medium; fault controller and scenario fixtures, split by adapter where necessary.
-- [ ] Cover every required matrix row with deterministic barriers or a documented deployed test.
+- [Deferred qualification items](#deferred-public-hosted-launch)
   - Local matrix: 31 rows passed across 190 tests; six deployed procedures remain NOT_RUN.
 - [x] Report intermediate and final authoritative state, not merely eventual green status.
 - **Verify:** make test-faults.
@@ -528,9 +512,7 @@ Deferred by the owner on 19 October 2026; continue T35 and later tasks first.
 
 ### Checkpoint O — Release safety
 
-- [ ] No unresolved high-severity isolation or correctness defect remains.
-- [ ] Every supported failure has a visible product outcome.
-- [ ] A fresh account cannot bypass quotas or authorization through the second interface.
+- [Deferred qualification items](#deferred-public-hosted-launch)
 
 ### T47 — Reproducible runtime benchmarks
 
@@ -544,7 +526,7 @@ Deferred by the owner on 19 October 2026; continue T35 and later tasks first.
 
 - **Dependencies:** T24, T25, T26, T46.
 - **Scope:** Medium; 12-task corpus and evaluation runner/report.
-- [ ] Run the 12-task deterministic corpus and four live release smokes, one language task per provider; report additional live cases only when measured.
+- [Deferred qualification items](#deferred-public-hosted-launch)
   Local trusted-fixture pipeline covers 12 scripted repair/failure/authorization cases, zero model calls.
   Controlled protocol harness is implemented with explicit spend/hosted opt-ins;
   no live smokes have run. Application-side hidden comparison, local transport,
@@ -552,7 +534,7 @@ Deferred by the owner on 19 October 2026; continue T35 and later tasks first.
   implemented, including private CLI suite loading with exact qualification checks.
   Actual hosted execution and measured live model behavior remain open, along
   with deferred service setup.
-- [ ] Retain hidden checks outside writable workspaces and keep paid/hosted execution explicitly enabled within the owner's model and operator-sandbox allowances.
+- [Deferred qualification items](#deferred-public-hosted-launch)
 - **Verify:** deterministic corpus tests; explicit make eval-live PROVIDER=openai and PROVIDER=anthropic.
 
 ### T49 — Documentation and demonstration package
@@ -560,26 +542,128 @@ Deferred by the owner on 19 October 2026; continue T35 and later tasks first.
 - **Dependencies:** T34, T43, T47, T48.
 - **Scope:** Medium; README, operations/security/profile docs and real screenshots.
 - [x] Document supported behavior, BYOK retention/costs, beta quotas and quickstart; publish a stable external status/help document.
-- [ ] Publish the signature demo and trace every guarantee to implementation/test evidence.
+- [Deferred qualification items](#deferred-public-hosted-launch)
 - **Verify:** fresh-checkout quickstart, link checks and independent documentation review.
 
 ### T50 — Deployed launch qualification
 
 - **Dependencies:** T41, T46, T49.
 - **Scope:** Medium; deployment verification and release checklist.
-- [ ] Exercise sleep/wake, webhook persistence, sandbox timeout, object restoration and both providers on the actual deployment.
-- [ ] Verify all final acceptance items in the plan before enabling public admission.
+- [Deferred qualification items](#deferred-public-hosted-launch)
 - **Verify:** make smoke-hosted; complete the launch checklist with dated evidence.
 
 ### Final checkpoint — Public beta
 
-- [ ] All required tasks are complete and their evidence is recorded.
-- [ ] Provider free-plan and non-commercial conditions still apply.
-- [ ] No paid fallback, unsupported environment, or broader guarantee was silently added.
-- [ ] The user has reviewed the implemented release and its public-facing limits.
+- [Deferred qualification items](#deferred-public-hosted-launch)
 
 ## Explicitly deferred backlog
 
 Private repositories; shared organizations; paid billing; external runtime SDK; arbitrary workflow graphs; broader package/build support; dependency upgrades; automatic merging; additional providers/models; MCP; higher concurrency; continuous-availability hosting; commercial operation; Temporal comparison.
 
 Deferred items are not partially implemented through generic abstractions in the first release.
+
+## Deferred public hosted launch
+
+These criteria are outside the local portfolio scope. They retain their original
+acceptance criteria for a future hosted qualification. The real-provider signature
+demo can be run independently on an isolated installation with public admission disabled.
+See the [qualification guide](../release-qualification.md).
+
+#### T03 — Hosted database and artifact connectivity spike
+
+- Prove Render Free can connect to Supabase through the selected pooler, commit a row, and upload/download a private object.
+- Record free-plan eligibility, payment/overage settings, memory baseline, and account-specific limits without enabling paid fallback.
+
+#### Checkpoint A — Basic feasibility
+
+- Hosted database and private object access are proven.
+- No provider account setting violates the operator's spending constraint.
+
+#### T04 — Managed sandbox lifecycle spike
+
+- Create a named session with limits, run a harmless fixture, stream files, and stop/destroy it.
+- Demonstrate a server-side timeout after the client/API process is killed and verify no credentials are available inside.
+
+#### T05 — Durable webhook ingress spike
+
+- Verify HMAC over raw bytes and commit an inbox entry before acknowledging; reject oversized or invalid payloads.
+- Show that a duplicate delivery and lost acknowledgment do not duplicate the stored event, including when Render is asleep.
+
+#### T06 — Work-triggered wake spike
+
+- Wake the backend only for actionable work, with backoff and no idle keepalive.
+- Simulate quota suspension and database unavailability without reporting successful processing.
+
+#### Checkpoint B — Deployment viability
+
+- Actual isolation, remote timeout, artifact transfer, inbox commit, and wake behavior are recorded.
+- Failed feasibility checks block public rollout instead of triggering an unapproved provider substitution.
+- The supported deployment is reproducible from configuration and documented manual account setup.
+
+#### Checkpoint F — Supported execution
+
+- Both language profiles work in the actual managed environment.
+- Remote commands stop when the control plane disappears.
+- Setup and retries consume the same finite run reservation.
+
+#### Checkpoint H — Durable model boundary
+
+- One real OpenAI task completes through controlled tools.
+- No credential appears in stored or displayed artifacts.
+
+#### Checkpoint I — Approval safety
+
+- Both live providers use the same policy and runtime boundaries.
+
+#### T34 — End-to-end demonstration milestone
+
+- Complete a real-provider patch, revision, approval and normal GitHub publication.
+
+#### Checkpoint L — Public command safety
+
+- Public visibility never substitutes for write authorization.
+- A collaborator cannot spend another user's provider key.
+- Concurrent console/comment submissions create one active issue run.
+
+#### Checkpoint M — Complete public lifecycle
+
+- Web and GitHub paths include onboarding, credentials, review and publication.
+- Deletion/expiry/revocation cannot be bypassed by a stale page or old comment.
+- Storage and quota pressure have clear visible outcomes.
+
+#### Checkpoint N — Operability
+
+- Operator can explain and recover each supported pause/failure class.
+- Backup limitations and retention semantics match the implemented behavior.
+- Restoring old state cannot immediately repeat external publication.
+
+#### T45 — Process and network fault laboratory
+
+- Cover every required matrix row with deterministic barriers or a documented deployed test.
+
+#### Checkpoint O — Release safety
+
+- No unresolved high-severity isolation or correctness defect remains.
+- Every supported failure has a visible product outcome.
+- A fresh account cannot bypass quotas or authorization through the second interface.
+
+#### T48 — Coding-agent evaluation report
+
+- Run the 12-task deterministic corpus and four live release smokes, one language task per provider; report additional live cases only when measured.
+- Retain hidden checks outside writable workspaces and keep paid/hosted execution explicitly enabled within the owner's model and operator-sandbox allowances.
+
+#### T49 — Documentation and demonstration package
+
+- Publish the signature demo and trace every guarantee to implementation/test evidence.
+
+#### T50 — Deployed launch qualification
+
+- Exercise sleep/wake, webhook persistence, sandbox timeout, object restoration and both providers on the actual deployment.
+- Verify all final acceptance items in the plan before enabling public admission.
+
+#### Final checkpoint — Public beta
+
+- All required tasks are complete and their evidence is recorded.
+- Provider free-plan and non-commercial conditions still apply.
+- No paid fallback, unsupported environment, or broader guarantee was silently added.
+- The user has reviewed the implemented release and its public-facing limits.

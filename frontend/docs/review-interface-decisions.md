@@ -1,6 +1,6 @@
 # Review interface decisions
 
-Build target: the existing Continumm web app (`frontend/src/styles.css`) plus the T28 screen rules in `tasks/plan.md` §10.5. Refero MCP is unavailable in this environment, so the reference lock uses the existing shipped product surface and the Refero bundled craft references.
+Build target: the existing Continumm web app (`frontend/src/styles.css`) plus the T28 screen rules in `docs/process/plan.md` §10.5. Refero MCP is unavailable in this environment, so the reference lock uses the existing shipped product surface and the Refero bundled craft references.
 
 - Preserve the light neutral canvas, near-black text, restrained blue action color, 6px radius, thin separators, and system sans/monospace split already defined by the app.
 - Use a dense, workbench-like review layout: compact run/revision header, file navigation alongside a unified diff, followed by validation evidence and the exact publication manifest/limits. The file selection is the one blue-wash active state; avoid decorative cards and color outside semantic statuses/actions.

@@ -109,7 +109,7 @@ already match the stored state make no change and create no duplicate event.
 | Storage pressure | Inspect charged and configured artifact bytes. Use the bounded retention cleanup procedure in [retention](retention.md). Do not delete objects directly while references remain. |
 | Account deletion | Use the account's authenticated deletion request and follow [retention](retention.md). Suspension is not a substitute for content deletion. |
 | Migration failure | Keep admissions stopped, preserve the redacted migration error code, and follow the migration rollback procedure for the exact revision. Never edit the migration version row by hand. |
-| Restore | Restore into quarantine, apply deletion and expiry journals, revoke restored sessions, invalidate old execution ownership, and inspect external effects before enabling mutations. See the restore requirements in [the implementation plan](../tasks/plan.md#143-backup-and-restore). |
+| Restore | Restore into quarantine, apply deletion and expiry journals, revoke restored sessions, invalidate old execution ownership, and inspect external effects before enabling mutations. See the restore requirements in [the implementation plan](process/plan.md#143-backup-and-restore). |
 
 The operator API has no run-completion, remote-mutation retry, approval, or
 publication endpoint. Observation and explicit revocation are the only supported

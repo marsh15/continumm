@@ -1,0 +1,38 @@
+# Portfolio verification · 2 December 2026
+
+The checks ran on macOS with Python 3.13, Node.js 26.10.0, and disposable
+loopback PostgreSQL 17.11 for the controlled demo. The fresh checkout started
+at `6417f3a` and included the portfolio worktree changes.
+
+| Check | Result |
+| --- | --- |
+| Bootstrap and quick start | Locked tools installed. The API returned 200 for liveness and 503 for readiness without a database. Vite served the console and favicon. |
+| `make check` | Ruff, mypy, generated OpenAPI contracts, TypeScript, and Deno checks passed. 959 Python tests passed and 224 optional tests were skipped by the default configuration. All 48 console unit tests and 33 Edge tests passed. |
+| Package and console builds | Python wheel, source distribution, and production console built successfully. |
+| Chromium end-to-end suite | All 14 tests passed with one worker against the production build. |
+| Deterministic evaluation | All 12 boundary fixtures completed. |
+| Console route review | Chromium checked eight routes at 1440 and 390 pixels, including signed-out and unavailable states. |
+| Frontend dependency audit | The updated React Router 8.5.3 lockfile returned zero npm audit findings. |
+| Python dependency audit (9 December) | `pip-audit` found five advisories in transitive packages. The lock now uses certifi 2026.11.20, joserfc 1.8.0, opentelemetry-api 1.46.1, and semver 3.2.1. `make check` was rerun on the updated lock. |
+
+## Controlled PostgreSQL demo
+
+The full `make demo-local CONFIRM_DISPOSABLE_FAULT_DATABASES=1` rerun passed
+all five cases on a dedicated PostgreSQL 17 cluster.
+
+1. Replacement worker resumed after SIGKILL using a committed checkpoint.
+2. A paused worker lost its lease and its stale writes were rejected.
+3. An accepted PR create with a lost response was reconciled.
+4. Revision and exact approval led to normal simulated publication.
+5. Revision and exact approval led to read-only adoption after response loss.
+
+An earlier batch passed three cases. The two other cases passed in isolated
+reruns before the final full pass. The final report recorded a dirty worktree
+and `tested_source_reproducible=false`. A separate
+[clean-commit record](local-foundation-20261121.md) provides earlier reproducible
+evidence.
+
+The [console walkthrough](controlled-console-demo.mp4) shows the review and
+reconciliation interfaces using browser fixtures. Live model calls, hosted
+sandbox execution, and GitHub publication remain part of the
+[signature demonstration](../demonstration.md#live-renderopenai-preparation).

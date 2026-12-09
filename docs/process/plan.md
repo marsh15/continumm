@@ -5,8 +5,8 @@
 **Working name:** Continumm, using the user's spelling.  
 **Purpose:** A portfolio-quality public developer service demonstrating both backend infrastructure and applied AI engineering.  
 **Canonical task list:** [Implementation backlog](todo.md).  
-**Vocabulary:** [Project glossary](../GLOSSARY.md).  
-**Decision record:** [Architecture decisions](../docs/adr/README.md).
+**Vocabulary:** [Project glossary](../../GLOSSARY.md).  
+**Decision record:** [Architecture decisions](../adr/README.md).
 
 This is a fresh specification. The older Continuum blueprint is historical context, not an additional source of binding requirements. Where that document disagrees with this plan, this plan describes the proposed new project.
 

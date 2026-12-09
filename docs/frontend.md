@@ -12,7 +12,7 @@ Provider keys are submitted through `POST /api/v1/credentials` with an explicit 
 
 ## Reference lock and decision ledger
 
-Refero MCP research was unavailable for this task. The direct-build reference is the product direction in [plan §10.5](../tasks/plan.md#105-screens-and-interaction), supported by the bundled Refero craft guidance on work-tool typography, restrained color, focus states, semantic controls, and async status announcements.
+Refero MCP research was unavailable for this task. The direct-build reference is the product direction in [plan §10.5](process/plan.md#105-screens-and-interaction), supported by the bundled Refero craft guidance on work-tool typography, restrained color, focus states, semantic controls, and async status announcements.
 
 | Decision | Source and role | Application |
 |---|---|---|

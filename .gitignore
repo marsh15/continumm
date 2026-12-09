@@ -13,16 +13,8 @@ build/
 .coverage
 node_modules/
 
-.artifacts/property-failures/
-
-.artifacts/benchmark.json
-
-.artifacts/evaluation.json
+.artifacts/
 .continuum-exports/
 .continuum-quarantine/
 
-.artifacts/fault-matrix.json
-
 *.cpx
-
-.artifacts/live-evaluation*.json

@@ -90,4 +90,4 @@ delivery or job state.
 Local checks include worker orchestration and host lifecycle unit tests, actual
 PostgreSQL role/fence/consumption tests, and an owned subprocess death/reclaim
 test. Hosted cold starts, quota holds, provider execution and deployed recovery
-remain qualification work in the [completion guide](../tasks/completion-guide.md).
+remain qualification work in the [completion guide](process/completion-guide.md).
