@@ -14,6 +14,7 @@ at `6417f3a` and included the portfolio worktree changes.
 | Console route review | Chromium checked eight routes at 1440 and 390 pixels, including signed-out and unavailable states. |
 | Frontend dependency audit | The updated React Router 8.5.3 lockfile returned zero npm audit findings. |
 | Python dependency audit (9 December) | `pip-audit` found five advisories in transitive packages. The lock now uses certifi 2026.11.20, joserfc 1.8.0, opentelemetry-api 1.46.1, and semver 3.2.1. `make check` was rerun on the updated lock. |
+| Full PostgreSQL suite (10 December) | `make test-db` ran every backend test with all database fixtures enabled on a throwaway PostgreSQL 17.11 cluster: 1,177 passed and the benchmark was skipped as designed. Five tests in `test_hidden_approval_commit_pg.py` hit their 30-second migration timeout while the host load average was about 50; all five passed in an isolated rerun. A Node profile cancellation test with a 2-second wait failed once under the same load; its wait was raised to 10 seconds and it passed five isolated reruns. |
 
 ## Controlled PostgreSQL demo
 

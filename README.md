@@ -127,6 +127,7 @@ validates candidates before owner-approved GitHub publication.](docs/architectur
 | --- | --- |
 | `make check` | Backend formatting, lint, types, and tests, plus the console and Edge checks |
 | `make test-target TARGET=tests/unit/test_settings.py` | A single backend test file |
+| `make test-db` | The full backend suite with every PostgreSQL 17 fixture, on a throwaway local cluster |
 | `make eval-corpus` | Deterministic Python and Node.js fixtures without model calls |
 | `make openapi` | Regenerates the checked-in API schema and TypeScript types |
 | `make build-package build-frontend` | Builds the Python distributions and static console |

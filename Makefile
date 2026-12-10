@@ -1,6 +1,6 @@
 PYTHON_VERSION ?= 3.13
 
-.PHONY: bootstrap dev dev-web check format-check lint typecheck test test-target test-integration test-faults demo-local test-edge edge-check edge-format-check migrate-up migrate-down smoke-hosted smoke-sandbox sandbox-crash-fixture sandbox-observe sandbox-cleanup test-ui test-e2e openapi frontend-install frontend-openapi-check edge-install build build-package build-frontend build-container eval-live eval-corpus benchmark export restore-check
+.PHONY: bootstrap dev dev-web check format-check lint typecheck test test-target test-integration test-faults demo-local test-edge edge-check edge-format-check migrate-up migrate-down smoke-hosted smoke-sandbox sandbox-crash-fixture sandbox-observe sandbox-cleanup test-ui test-e2e openapi frontend-install frontend-openapi-check edge-install build build-package build-frontend build-container eval-live eval-corpus benchmark export restore-check test-db
 
 bootstrap:
 	uv sync --locked --python $(PYTHON_VERSION)
@@ -48,6 +48,9 @@ eval-live:
 
 test-integration:
 	uv run --locked --python $(PYTHON_VERSION) python scripts/run_tests.py -q tests/integration
+
+test-db:
+	uv run --locked --python $(PYTHON_VERSION) python scripts/test_db.py $(TARGET)
 
 test-faults:
 	@test "$(CONFIRM_DISPOSABLE_FAULT_DATABASES)" = "1" || (echo "Set CONFIRM_DISPOSABLE_FAULT_DATABASES=1 only for a dedicated disposable PostgreSQL cluster." >&2; exit 2)

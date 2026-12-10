@@ -906,7 +906,7 @@ def test_node_profile_cancellation_stops_the_owned_allocation_once(tmp_path: Pat
                 allocation.reservation.allocation_id,
             )
         )
-        await asyncio.wait_for(allocation.blocked_command_started.wait(), timeout=2)
+        await asyncio.wait_for(allocation.blocked_command_started.wait(), timeout=10)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
