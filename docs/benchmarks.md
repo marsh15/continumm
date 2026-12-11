@@ -25,6 +25,9 @@ platform/CPU/runtime/database versions, raw dispatch samples, SQL statement coun
 and cumulative relation sizes. The source hash pins the newly added harness even
 when the runtime base commit predates it. There are no model or sandbox calls.
 
+The 11 December 2026 rerun on clean commit `b6f8c92` completed all nine
+trials with 12 jobs per trial. [Raw rerun measurements](evidence/queue-benchmark-20261211.json)
+
 Dispatch samples start at common batch release, so they include queue wait as
 well as claim latency. Storage includes fixtures, indexes and prior trials; it
 is not per-request payload size. SQL counts cover the durable workload, excluding

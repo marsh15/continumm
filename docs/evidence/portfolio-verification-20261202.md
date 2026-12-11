@@ -37,3 +37,14 @@ The [console walkthrough](controlled-console-demo.mp4) shows the review and
 reconciliation interfaces using browser fixtures. Live model calls, hosted
 sandbox execution, and GitHub publication remain part of the
 [signature demonstration](../demonstration.md#live-renderopenai-preparation).
+
+## Fault matrix and queue benchmark · 11 December 2026
+
+Both checks ran on a clean checkout of `b6f8c92` with disposable PostgreSQL 17.11.
+
+- The fault matrix passed all 21 local test groups and 191 cases, verifying all
+  31 local rows. Six deployment-only rows remain unrun. A worker-message timeout
+  stopped an earlier run during the model group. The full rerun passed that group
+  and every subsequent group. [Raw fault-matrix report](fault-matrix-20261211.json)
+- The queue benchmark passed nine trials with 12 jobs per trial across one,
+  two, and four worker threads. [Raw benchmark report](queue-benchmark-20261211.json)
