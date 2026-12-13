@@ -48,3 +48,27 @@ Both checks ran on a clean checkout of `b6f8c92` with disposable PostgreSQL 17.1
   and every subsequent group. [Raw fault-matrix report](fault-matrix-20261211.json)
 - The queue benchmark passed nine trials with 12 jobs per trial across one,
   two, and four worker threads. [Raw benchmark report](queue-benchmark-20261211.json)
+
+## Fresh-checkout verification · 13 December 2026
+
+A fresh clone of clean commit `8c8f4bf` ran every local target in sequence on
+macOS with Python 3.13.12, Node.js 26.10.0, PostgreSQL 17.11, and Docker 29.8.2.
+The worktree was still clean afterwards. Load averages of 13 to 35 on eight cores
+did not cause any failures.
+
+| Check | Result |
+| --- | --- |
+| `make bootstrap` | Locked Python, console, and Edge toolchains installed. |
+| `make check` | Lint, types, and generated contracts passed. 959 Python tests passed, 224 optional tests skipped. All 48 console and 33 Edge tests passed. |
+| `make build` | Wheel, source distribution, production console, and the `continuum-api:local` Docker image built. |
+| `make test-db` | The full suite with every PostgreSQL fixture on a throwaway cluster: 1,182 passed; the benchmark was skipped as designed. |
+| `make demo-db` | All five controlled cases passed with `tested_source_reproducible=true`. [Report](demo-local-20261213-fresh.json) |
+| `make eval-corpus` | All 12 deterministic boundary fixtures completed. |
+| Chromium suite | All 14 tests passed with one worker against the production build. |
+| Dependency audits | `npm audit` and `pip-audit` on the locked dependencies found no known vulnerabilities after pytest moved to 9.2.0 for PYSEC-2026-1845. |
+
+An earlier `make demo-db` run on clean commit `62f208f` also passed all five
+cases. [Report](demo-local-20261213.json) The fault matrix and queue benchmark
+above still apply, because no runtime source has changed since `b6f8c92`. These
+results use fixtures and local databases. They do not establish live model
+quality, managed sandbox behavior, real GitHub publication, or hosted readiness.
