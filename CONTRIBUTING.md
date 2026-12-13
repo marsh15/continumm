@@ -25,6 +25,12 @@ then stops and deletes the cluster. It never connects to an existing server.
 Set `PG_BINDIR` if the binaries are not found, and `TARGET=tests/integration`
 (or any pytest path) to narrow the run.
 
+`make demo-db` runs the [controlled demo](docs/demonstration.md) the same way,
+so it never needs a hand-configured database. The worker and migration tests use
+10 to 30 second hang guards; `test_db.py` warns when the load average exceeds
+twice the core count, because those guards can trip on a saturated machine.
+Rerun such a failure in isolation before treating it as a defect.
+
 ## Conventions
 
 - Keep invariants in the database where they already live there: grants,

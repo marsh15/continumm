@@ -4,6 +4,11 @@ The cluster lives in a private temporary directory, listens only on a free
 loopback TCP port, has no Unix socket, and is stopped and deleted on exit. It
 never touches an existing server. Extra arguments are passed to pytest; the
 default target is the whole ``tests`` tree.
+
+``--run <command> [args...]`` runs another command, such as the controlled
+demo, against the same throwaway cluster instead of pytest. Only that command
+sees ``CONFIRM_DISPOSABLE_FAULT_DATABASES=1``, and the confirmation is true by
+construction because the cluster is deleted on exit.
 """
 
 from __future__ import annotations
@@ -64,6 +69,25 @@ def _bindir() -> Path:
     raise SystemExit("PostgreSQL 17 server binaries not found; set PG_BINDIR")
 
 
+def _warn_if_overloaded() -> None:
+    """Hang guards in the database tests are 10 to 30 seconds. On a saturated
+    host, subprocess start-up alone can exceed them, so a timeout there says
+    more about the machine than about the code."""
+    try:
+        load = os.getloadavg()[0]
+    except OSError:
+        return
+    cores = os.cpu_count() or 1
+    if load > 2 * cores:
+        print(
+            f"warning: 1-minute load average {load:.0f} exceeds twice the {cores} cores; "
+            "worker and migration hang guards may time out. Rerun failures in isolation "
+            "on an idle machine before treating them as defects.",
+            file=sys.stderr,
+            flush=True,
+        )
+
+
 def _free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -71,7 +95,14 @@ def _free_port() -> int:
 
 
 def main() -> int:
+    arguments = sys.argv[1:]
+    command: list[str] | None = None
+    if arguments[:1] == ["--run"]:
+        command = arguments[1:]
+        if not command:
+            raise SystemExit("usage: test_db.py --run <command> [args...]")
     bindir = _bindir()
+    _warn_if_overloaded()
     root = Path(tempfile.mkdtemp(prefix="continuum-pg-"))
     data = root / "data"
     port = _free_port()
@@ -129,7 +160,10 @@ def main() -> int:
         for variable, name in DATABASES.items():
             env[variable] = f"postgresql://postgres@127.0.0.1:{port}/{name}"
         print(f"Disposable PostgreSQL 17 on 127.0.0.1:{port}", flush=True)
-        targets = sys.argv[1:] or ["tests"]
+        if command is not None:
+            env["CONFIRM_DISPOSABLE_FAULT_DATABASES"] = "1"
+            return subprocess.call(command, env=env)
+        targets = arguments or ["tests"]
         script = Path(__file__).with_name("run_tests.py")
         return subprocess.call([sys.executable, str(script), *targets], env=env)
     finally:
