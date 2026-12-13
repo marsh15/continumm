@@ -1,0 +1,32 @@
+{
+    "cases": [
+        {
+            "id": "worker_sigkill_checkpoint_recovery",
+            "result": "passed"
+        },
+        {
+            "id": "paused_stale_worker_rejected",
+            "result": "passed"
+        },
+        {
+            "id": "lost_pr_create_response_reconciled",
+            "result": "passed"
+        },
+        {
+            "id": "review_revision_approval_and_normal_publication",
+            "result": "passed"
+        },
+        {
+            "id": "review_revision_approval_and_response_lost_reconciliation",
+            "result": "passed"
+        }
+    ],
+    "commit": "62f208fd59b2e8295c989d17e6f9fd8e2efd3f9b",
+    "live_not_run": true,
+    "local_only": true,
+    "result": "passed",
+    "schema_version": 1,
+    "tested_source_reproducible": true,
+    "timestamp_utc": "2026-12-13T07:38:38.240759Z",
+    "worktree_dirty": false
+}

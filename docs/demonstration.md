@@ -53,7 +53,11 @@ configure their connections as described in the [failure laboratory](fault-labor
 make test-faults CONFIRM_DISPOSABLE_FAULT_DATABASES=1
 ```
 
-Run the complete local demonstration using the two test URLs above and explicit
+The simplest way to run the complete local demonstration is `make demo-db`. It
+starts a throwaway PostgreSQL 17 cluster on a free loopback port, runs the demo
+against it and deletes the cluster, so no database needs configuring.
+
+To use existing databases instead, run it with the two test URLs above and explicit
 disposable-database confirmation (`make demo-local CONFIRM_DISPOSABLE_FAULT_DATABASES=1`).
 **This resets and drops test data and cluster-wide test roles.**
 Never use a hosted or shared cluster. The runner records actual
