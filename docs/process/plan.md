@@ -890,24 +890,26 @@ The README should show one successful workflow and one failure/recovery sequence
 
 ### 16.3 Public-launch checklist
 
-- [ ] Both supported repository profiles pass eligibility and end-to-end tests.
-- [ ] Both real provider adapters pass contract and smoke tests.
-- [ ] All twenty core invariants have automated evidence.
-- [ ] Every required failure-matrix outcome has a test or an explicitly documented deployed verification.
-- [ ] A new user completes web and GitHub-command flows without operator intervention in ordinary conditions.
-- [ ] Account isolation covers APIs, events, objects, credentials, and decisions.
-- [ ] Sandbox timeouts work after the API process disappears.
-- [ ] Unknown remote allocations and mutations cannot bypass quotas or approval.
-- [ ] User-visible publication bytes match independently validated bytes.
-- [ ] Expiry, cancellation, revocation, and deletion are tested across channels.
-- [ ] Free-tier account eligibility, non-overage behavior, and absence of paid fallbacks are verified.
-- [ ] Actual memory, database, artifact, and transfer usage fit the configured headroom.
-- [ ] Wake, sleep, suspension, and failed delivery recovery are demonstrated.
-- [ ] Backup/export and quarantine restore are exercised.
-- [ ] UI accessibility, responsive review, and failure states pass browser checks.
-- [ ] Benchmarks and model evaluations report measured results and limitations.
-- [ ] Security, support boundaries, BYOK cost/retention disclosure, and beta availability are published.
-- [ ] No unresolved high-severity correctness or cross-account isolation finding remains.
+Status as of 13 December 2026. A box is ticked only when its evidence is complete. Notes name what is proven locally and what still needs the hosted qualification in the [completion guide](completion-guide.md); the [acceptance evidence map](../acceptance-evidence.md) links each item to its proof.
+
+- [ ] Both supported repository profiles pass eligibility and end-to-end tests. *(local evidence; hosted check pending)*
+- [ ] Both real provider adapters pass contract and smoke tests. *(contract tests pass; live smokes pending)*
+- [x] All twenty core invariants have automated evidence.
+- [ ] Every required failure-matrix outcome has a test or an explicitly documented deployed verification. *(31 local rows pass; 6 deployed rows not run)*
+- [ ] A new user completes web and GitHub-command flows without operator intervention in ordinary conditions. *(hosted check pending)*
+- [ ] Account isolation covers APIs, events, objects, credentials, and decisions. *(local evidence; hosted check pending)*
+- [ ] Sandbox timeouts work after the API process disappears. *(hosted check pending)*
+- [ ] Unknown remote allocations and mutations cannot bypass quotas or approval. *(local evidence; hosted check pending)*
+- [ ] User-visible publication bytes match independently validated bytes. *(local evidence; hosted check pending)*
+- [ ] Expiry, cancellation, revocation, and deletion are tested across channels. *(local evidence; hosted check pending)*
+- [ ] Free-tier account eligibility, non-overage behavior, and absence of paid fallbacks are verified. *(hosted check pending)*
+- [ ] Actual memory, database, artifact, and transfer usage fit the configured headroom. *(hosted check pending)*
+- [ ] Wake, sleep, suspension, and failed delivery recovery are demonstrated. *(local evidence; hosted check pending)*
+- [ ] Backup/export and quarantine restore are exercised. *(local quarantine check passes; private-object restoration pending)*
+- [ ] UI accessibility, responsive review, and failure states pass browser checks. *(local Chromium suite passes; composed hosted journey pending)*
+- [ ] Benchmarks and model evaluations report measured results and limitations. *(queue benchmark measured; live model evaluation pending)*
+- [x] Security, support boundaries, BYOK cost/retention disclosure, and beta availability are published.
+- [ ] No unresolved high-severity correctness or cross-account isolation finding remains. *(none known locally; deployed composition not yet reviewed)*
 
 ### 16.4 Later extensions
 

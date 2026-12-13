@@ -128,6 +128,7 @@ validates candidates before owner-approved GitHub publication.](docs/architectur
 | `make check` | Backend formatting, lint, types, and tests, plus the console and Edge checks |
 | `make test-target TARGET=tests/unit/test_settings.py` | A single backend test file |
 | `make test-db` | The full backend suite with every PostgreSQL 17 fixture, on a throwaway local cluster |
+| `make demo-db` | The five-case controlled demo on a throwaway local PostgreSQL 17 cluster |
 | `make eval-corpus` | Deterministic Python and Node.js fixtures without model calls |
 | `make openapi` | Regenerates the checked-in API schema and TypeScript types |
 | `make build-package build-frontend` | Builds the Python distributions and static console |
@@ -140,9 +141,10 @@ PostgreSQL 17 databases for the local demo and selected integration checks.
 
 Use the [controlled demo](docs/demonstration.md) to exercise revision, approval,
 simulated GitHub publication, response-loss reconciliation, and worker crash
-recovery with fixtures. Its `make demo-local CONFIRM_DISPOSABLE_FAULT_DATABASES=1`
-target resets and drops the configured test databases. Run it only against the
-dedicated local databases documented in the demo guide.
+recovery with fixtures. `make demo-db` runs it on a throwaway PostgreSQL 17
+cluster that is deleted afterwards. The `make demo-local CONFIRM_DISPOSABLE_FAULT_DATABASES=1`
+target instead resets and drops the configured test databases. Run it only against
+the dedicated local databases documented in the demo guide.
 
 ## Configuration and deployment
 
