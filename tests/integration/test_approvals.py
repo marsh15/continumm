@@ -30,6 +30,7 @@ from continuum_api.repositories.preflight import (
     RepositoryAccessProof,
 )
 from continuum_api.runtime.approvals import (
+    ApprovalConflict,
     ApprovalError,
     ApprovalReceipt,
     ApprovalService,
@@ -1190,5 +1191,69 @@ def test_multiple_candidate_checkpoints_freeze_cumulative_patch(
         assert receipt.status == "pending"
         row = _read_approval(t22_database, scenario)
         assert row["manifest"]["candidate"]["checkpoint_id"] == str(scenario.candidate_artifact_id)
+    finally:
+        _close_scenario(scenario)
+
+
+def test_freeze_rolls_back_when_the_lease_expires_while_waiting_for_a_lock(
+    t22_database: T22Database, tmp_path: Path
+) -> None:
+    import threading
+    import time
+
+    scenario = create_approval_scenario(t22_database, tmp_path)
+    try:
+        lease = scenario.freeze_lease
+        assert lease is not None
+        outcome: list[BaseException | ApprovalReceipt] = []
+        with t22_database.admin_engine.connect() as blocker:
+            transaction = blocker.begin()
+            blocker.execute(
+                text(
+                    "UPDATE runtime_private.jobs SET lease_expires_at = "
+                    "clock_timestamp() + interval '700 milliseconds' "
+                    "WHERE owner_id=:owner AND run_id=:run AND job_id=:job"
+                ),
+                {"owner": scenario.run.owner_id, "run": scenario.run.run_id, "job": lease.job_id},
+            )
+            transaction.commit()
+            transaction = blocker.begin()
+            # Hold the candidate row so freeze waits inside its transaction until
+            # its lease has expired.
+            blocker.execute(
+                text(
+                    "SELECT 1 FROM runtime_private.artifact_uploads WHERE owner_id=:owner "
+                    "AND run_id=:run AND upload_id=:artifact FOR UPDATE"
+                ),
+                {
+                    "owner": scenario.run.owner_id,
+                    "run": scenario.run.run_id,
+                    "artifact": scenario.candidate_artifact_id,
+                },
+            )
+
+            def run_freeze() -> None:
+                try:
+                    outcome.append(asyncio.run(scenario.service.freeze(lease)))
+                except BaseException as error:  # noqa: BLE001 - reported below
+                    outcome.append(error)
+
+            worker = threading.Thread(target=run_freeze)
+            worker.start()
+            time.sleep(1.4)  # under the 2-second runtime lock_timeout
+            transaction.rollback()
+            worker.join(timeout=60)
+        with t22_database.admin_engine.begin() as connection:
+            approvals = connection.execute(
+                text(
+                    "SELECT count(*) FROM runtime_private.approvals "
+                    "WHERE owner_id=:owner AND run_id=:run"
+                ),
+                {"owner": scenario.run.owner_id, "run": scenario.run.run_id},
+            ).scalar_one()
+        assert approvals == 0
+        assert len(outcome) == 1
+        assert isinstance(outcome[0], ApprovalConflict), outcome[0]
+        assert outcome[0].code == "approval_execution_stale"
     finally:
         _close_scenario(scenario)
