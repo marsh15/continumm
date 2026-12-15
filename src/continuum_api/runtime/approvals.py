@@ -968,6 +968,18 @@ class ApprovalService:
                     "expires": expires_at,
                 },
             )
+            # Row locks above can wait past the lease, so recheck the deadlines at
+            # the end; raising here rolls back the insert with the transaction.
+            final_now: datetime = connection.execute(text("SELECT clock_timestamp()")).scalar_one()
+            if (
+                locked.lease_expires_at is None
+                or locked.lease_expires_at <= final_now
+                or locked.run_deadline_at is None
+                or locked.run_deadline_at <= final_now
+                or expires_at <= final_now
+                or artifact["content_expires_at"] <= final_now
+            ):
+                raise ApprovalConflict("approval_execution_stale")
             return ApprovalReceipt(
                 approval_id, run_id, revision, digest, expires_at, "pending", False
             )
