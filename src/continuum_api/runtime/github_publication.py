@@ -384,7 +384,10 @@ class GitHubBranchPublicationService:
         if not dispatch.dispatch_allowed:
             return "unknown"
         budget.charge()
-        await self._assert_current_base(snapshot.repository_id, snapshot.github_user_id, manifest)
+        # No fallible call may sit between the dispatch grant and the guarded
+        # send: an exception here would leave the operation "dispatching" with
+        # nothing sent, and the ledger never grants a second dispatch. The
+        # transport rechecks the base immediately before its own request.
         try:
             result_sha = await self._upload_object(
                 snapshot.repository_id,
@@ -569,6 +572,9 @@ class GitHubBranchPublicationService:
 
         # Approval and rights are rechecked immediately before the single ref
         # creation. The operation key is stable for this run and is never retried.
+        # The base check runs before the dispatch grant so a failed read leaves
+        # the operation "prepared" and retryable; create_ref rechecks it again.
+        await self._assert_current_base(snapshot.repository_id, snapshot.github_user_id, manifest)
         await self._approvals.authorize_dispatch(
             snapshot.approval_id,
             snapshot.manifest_sha256.hex(),
@@ -579,7 +585,6 @@ class GitHubBranchPublicationService:
         if not dispatch.dispatch_allowed:
             return "unknown"
         budget.charge()
-        await self._assert_current_base(snapshot.repository_id, snapshot.github_user_id, manifest)
         try:
             created = await self._transport.create_ref(
                 snapshot.repository_id,

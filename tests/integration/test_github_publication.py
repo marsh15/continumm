@@ -46,10 +46,15 @@ class FakeGitHub:
     fail_ref_reads: int = 0
     lose_create_response: bool = False
     hidden_ref_reads_after_create: int = 0
+    fail_current_calls: set[int] = field(default_factory=set)
+    current_calls: int = 0
     _hidden_reads_remaining: int = 0
 
     async def current(self, repository_id: int, github_user_id: int) -> RepositoryPublicationFacts:
         assert repository_id == self.facts.repository_id
+        self.current_calls += 1
+        if self.current_calls in self.fail_current_calls:
+            raise TimeoutError("temporary repository read failure")
         return RepositoryPublicationFacts(
             repository_id=self.facts.repository_id,
             github_user_id=github_user_id,
@@ -412,6 +417,35 @@ def test_forged_approval_pending_action_and_corrupt_source_bytes_are_denied(
         finally:
             source_path.write_bytes(original)
         assert row["manifest"]["candidate"]["archive_sha256"]
+    finally:
+        _close_scenario(scenario)
+
+
+def test_failed_base_read_never_strands_an_unsent_operation(
+    t22_database: T22Database, tmp_path: Path
+) -> None:
+    scenario = create_frozen_approval(t22_database, tmp_path)
+    try:
+        _decide(scenario)
+        lease = _publication_lease(scenario)
+        remote = _remote_for(scenario)
+        service = _service(scenario, remote)
+        # The second base read is where the first object's dispatch used to be
+        # granted already. A failed read must leave nothing in "dispatching".
+        remote.fail_current_calls = {2}
+        with pytest.raises(GitHubBranchPublicationError):
+            _publish(service, lease, scenario)
+        result = None
+        for _ in range(64):
+            result = _publish(service, lease, scenario)
+            if result.status != "pending":
+                break
+        assert result is not None
+        assert result.status == "published"
+        manifest = _read_approval(t22_database, scenario)["manifest"]
+        assert remote.refs == {manifest["branch"]["name"]: manifest["commit"]["sha"]}
+        assert remote.create_ref_calls == 1
+        assert len(remote.mutations) == len(set(remote.mutations))
     finally:
         _close_scenario(scenario)
 
