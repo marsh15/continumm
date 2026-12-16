@@ -87,6 +87,15 @@ addition does not create a worker, a database role, migrations, or a deployment.
 The health endpoint `/health/live` proves process liveness; `/health/ready` checks
 runtime database connectivity but does not establish that a live workflow is available.
 
+The Blueprint sets uvicorn's `FORWARDED_ALLOW_IPS` to loopback and the private
+address ranges. Render terminates TLS and reaches the container from a private
+address. Without that setting, the app sees plain `http`, and every login request
+fails the HTTPS origin check with `auth_origin_invalid`. The setting also keys the
+login rate limit on the client IP that Render's edge appended. Any other host
+behind a TLS proxy needs the equivalent setting for its proxy addresses. Do not
+use `*`: uvicorn would then trust the leftmost `X-Forwarded-For` entry, which the
+client writes itself.
+
 Before the live demonstration can run:
 
 1. Configure Render and Supabase, run the runtime migrations with a separate
