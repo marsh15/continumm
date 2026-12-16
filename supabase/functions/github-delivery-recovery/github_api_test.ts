@@ -218,3 +218,48 @@ function decodeBase64UrlBytes(value: string): Uint8Array {
   const binary = atob(padded);
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
+
+Deno.test("an unreadable delivery fails the page instead of being skipped", async () => {
+  const { pem } = await generatePem();
+  for (
+    const unreadable of [
+      { id: 9_007_199_254_740_992, status_code: 500 },
+      { id: 123456790, status_code: 500, guid: "not-a-guid" },
+      null,
+    ]
+  ) {
+    const client = createGitHubRecoveryClient({
+      appId: "123456",
+      privateKeyPem: pem,
+      now: () => 1_800_000_000_000,
+      fetcher: async () =>
+        new Response(
+          JSON.stringify([
+            unreadable === null ? null : {
+              guid: "22222222-2222-4222-8222-222222222222",
+              delivered_at: "2026-10-20T11:00:00Z",
+              ...unreadable,
+            },
+            {
+              id: 123456789,
+              guid: "11111111-1111-4111-8111-111111111111",
+              delivered_at: "2026-10-20T10:00:00Z",
+              status_code: 200,
+            },
+          ]),
+          { status: 200 },
+        ),
+    });
+    let error: unknown = null;
+    try {
+      await client.listFailed(null);
+    } catch (caught) {
+      error = caught;
+    }
+    assert(
+      error instanceof Error &&
+        error.message === "github_delivery_list_invalid",
+      "a delivery the scanner cannot read was silently dropped",
+    );
+  }
+});
