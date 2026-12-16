@@ -9,7 +9,7 @@ import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -571,6 +571,108 @@ def test_deletion_scrubs_original_setup_and_external_request_content(
             ).scalar_one()
             is None
         )
+
+
+def _active_owner(store: T40Database) -> Principal:
+    owner = uuid4()
+    with store.admin_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO runtime_private.users(user_id,github_user_id) VALUES (:owner,:github)"
+            ),
+            {"owner": owner, "github": 1_200_000_000 + owner.int % 1_000_000},
+        )
+    return Principal(owner)
+
+
+def _create_run_with_event(store: T40Database, principal: Principal, body: str) -> UUID:
+    with store.runtime_engine.begin() as connection:
+        repository = RuntimeRepository(connection, principal)
+        run = repository.create_run()
+        repository.append_event(run, 1, "task.accepted", EventActor.ACCOUNT, payload={"body": body})
+    return run
+
+
+def _scrubbed_runs(store: T40Database, principal: Principal) -> set[UUID]:
+    with store.admin_engine.begin() as connection:
+        return set(
+            connection.execute(
+                text(
+                    "SELECT run_id FROM runtime_private.runs "
+                    "WHERE owner_id=:owner AND content_scrubbed_at IS NOT NULL"
+                ),
+                {"owner": principal.account_id},
+            ).scalars()
+        )
+
+
+def test_scheduled_drain_never_cancels_an_active_accounts_live_run(
+    t40_database: T40Database,
+) -> None:
+    from continuum_api.runtime.persistence import RunStatus
+
+    store = t40_database
+    principal = _active_owner(store)
+    # An earlier run was deleted; its remote object cleanup is still pending,
+    # which makes the owner "due" for the scheduled drain.
+    deleted = _create_run_with_event(store, principal, "deleted earlier")
+    RetentionService(store.runtime_engine, principal).delete_run(deleted)
+    with store.admin_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO runtime_private.retention_cleanup_items "
+                "(cleanup_id,owner_id,subject_id,scope,sink,provider,reference_id) "
+                "VALUES (:id,:owner,:run,'run','object',NULL,'pending-object')"
+            ),
+            {"id": uuid4(), "owner": principal.account_id, "run": deleted},
+        )
+    live = _create_run_with_event(store, principal, "live task")
+
+    RetentionService.drain_due(store.runtime_engine, limit=10)
+
+    with store.runtime_engine.begin() as connection:
+        repository = RuntimeRepository(connection, principal)
+        snapshot = repository.get_run(live)
+        assert snapshot is not None and snapshot.status is RunStatus.QUEUED
+        assert repository.list_events(live)[0].payload == {"body": "live task"}
+    assert _scrubbed_runs(store, principal) == {deleted}
+
+
+def test_scheduled_drain_keeps_finished_runs_until_their_retention_ends(
+    t40_database: T40Database,
+) -> None:
+    from continuum_api.runtime.persistence import RunStatus
+
+    store = t40_database
+    principal = _active_owner(store)
+    finished = _create_run_with_event(store, principal, "finished history")
+    with store.admin_engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE runtime_private.runs SET status='succeeded', "
+                "created_at=clock_timestamp()-interval '3 days' WHERE run_id=:run"
+            ),
+            {"run": finished},
+        )
+    overdue = _create_run_with_event(store, principal, "overdue history")
+    with store.admin_engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE runtime_private.runs SET created_at=clock_timestamp()-interval '2 days', "
+                "deadline_at=clock_timestamp()-interval '1 second' WHERE run_id=:run"
+            ),
+            {"run": overdue},
+        )
+
+    RetentionService.drain_due(store.runtime_engine, limit=10)
+
+    with store.runtime_engine.begin() as connection:
+        repository = RuntimeRepository(connection, principal)
+        assert repository.list_events(finished)[0].payload == {"body": "finished history"}
+        snapshot = repository.get_run(overdue)
+        assert snapshot is not None and snapshot.status is RunStatus.EXPIRED
+        assert repository.list_events(overdue)[0].payload == {"body": "overdue history"}
+    assert _scrubbed_runs(store, principal) == set()
 
 
 def test_work_deadline_stops_execution_without_erasing_terminal_history(
