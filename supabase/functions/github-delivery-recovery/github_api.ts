@@ -51,9 +51,15 @@ export function createGitHubRecoveryClient(config: {
         api.close();
       }
       if (!Array.isArray(body)) throw new Error("github_delivery_list_invalid");
-      const deliveries = body.map(parseDelivery).filter((
-        item,
-      ): item is Delivery => item !== null);
+      // Fail the page rather than skip a row: a skipped failed delivery would be
+      // passed by the watermark and never redelivered. The scan then keeps its
+      // previous watermark and the failure is visible to the operator.
+      const deliveries: Delivery[] = [];
+      for (const item of body) {
+        const delivery = parseDelivery(item);
+        if (delivery === null) throw new Error("github_delivery_list_invalid");
+        deliveries.push(delivery);
+      }
       return {
         deliveries,
         nextCursor: nextPageCursor(response.headers.get("link")),
