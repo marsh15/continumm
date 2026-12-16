@@ -369,13 +369,20 @@ class RetentionService:
         try:
             with self._engine.begin() as connection:
                 RuntimeRepository(connection, self._principal)
+                # The scheduled drain also visits active owners (an expired run
+                # or a pending remote cleanup makes them due). Their retained
+                # runs are immutable, so sweeping them would abort the drain.
+                # "deleting" only ever advances to "deleted", so no lock is needed.
                 runs = cast(
                     list[Mapping[str, Any]],
                     connection.execute(
                         text(
-                            "SELECT run_id, status FROM runtime_private.runs WHERE owner_id=:owner "
-                            "AND content_scrubbed_at IS NULL ORDER BY created_at, run_id "
-                            "FOR UPDATE SKIP LOCKED LIMIT :limit"
+                            "SELECT run_id, status FROM runtime_private.runs AS run "
+                            "WHERE owner_id=:owner AND content_scrubbed_at IS NULL "
+                            "AND EXISTS (SELECT 1 FROM runtime_private.users AS account "
+                            "WHERE account.user_id=run.owner_id AND account.status='deleting') "
+                            "ORDER BY created_at, run_id "
+                            "FOR UPDATE OF run SKIP LOCKED LIMIT :limit"
                         ),
                         {"owner": self._principal.account_id, "limit": limit},
                     )
