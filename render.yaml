@@ -12,6 +12,12 @@ services:
         value: production
       - key: CONTINUUM_HOST
         value: 0.0.0.0
+      # Render terminates TLS and reaches the container from private addresses.
+      # Trust only those hops so uvicorn applies X-Forwarded-Proto (auth checks
+      # the https origin) and takes the client IP Render's edge appended. Never
+      # use "*": uvicorn then trusts the client-written leftmost entry.
+      - key: FORWARDED_ALLOW_IPS
+        value: "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
       - key: CONTINUUM_DATABASE_URL
         sync: false
       - key: CONTINUUM_RUNTIME_DATABASE_URL
