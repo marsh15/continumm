@@ -139,6 +139,7 @@ class GitHubPRTransport:
                     result.extend(records)
                     has_next = self._has_next_page(
                         headers,
+                        repository_id=repository_id,
                         owner=expected_owner,
                         name=expected_name,
                         next_page=page + 1,
@@ -491,6 +492,7 @@ class GitHubPRTransport:
     def _has_next_page(
         headers: httpx.Headers,
         *,
+        repository_id: int,
         owner: str,
         name: str,
         next_page: int,
@@ -500,7 +502,13 @@ class GitHubPRTransport:
         if match is None:
             return False
         candidate = urlsplit(match.group(1))
-        expected_path = f"/repos/{quote(owner, safe='')}/{quote(name, safe='')}/pulls"
+        # GitHub names the repository by numeric ID in its Link headers; accept
+        # that or the owner/name form, but only for this exact repository. The
+        # link only signals that a next page exists: the request path is ours.
+        expected_paths = {
+            f"/repos/{quote(owner, safe='')}/{quote(name, safe='')}/pulls",
+            f"/repositories/{repository_id}/pulls",
+        }
         query = parse_qs(candidate.query, keep_blank_values=True)
         expected = {
             "state": ["all"],
@@ -510,7 +518,7 @@ class GitHubPRTransport:
         if (
             candidate.scheme != "https"
             or candidate.netloc != "api.github.com"
-            or candidate.path != expected_path
+            or candidate.path not in expected_paths
             or query != expected
         ):
             raise GitHubPRTransportError("github_pr_pagination_invalid")
