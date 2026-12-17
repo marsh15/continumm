@@ -125,6 +125,19 @@ class _GitHub:
                     f"<https://api.github.com{path}?state=all&per_page=100&page={page + 1}>"
                     '; rel="next"'
                 )
+            elif self.next_link_mode == "repository_id" and page < self.page_count:
+                # GitHub's real Link header names the repository by its numeric ID.
+                headers["link"] = (
+                    f"<https://api.github.com/repositories/{REPOSITORY_ID}/pulls"
+                    f'?state=all&per_page=100&page={page + 1}>; rel="next", '
+                    f"<https://api.github.com/repositories/{REPOSITORY_ID}/pulls"
+                    f'?state=all&per_page=100&page={self.page_count}>; rel="last"'
+                )
+            elif self.next_link_mode == "other_repository_id":
+                headers["link"] = (
+                    f"<https://api.github.com/repositories/{REPOSITORY_ID + 1}/pulls"
+                    '?state=all&per_page=100&page=2>; rel="next"'
+                )
             elif self.next_link_mode == "foreign":
                 headers["link"] = '<https://attacker.invalid/pulls?page=2>; rel="next"'
             return self._json(self.pull_pages.get(page, []), headers=headers)
@@ -222,6 +235,41 @@ def test_list_follows_same_origin_pagination_until_complete() -> None:
         for request in mock.requests
         if request.url.path.endswith("/pulls")
     ] == ["1", "2"]
+
+
+def test_list_follows_githubs_repository_id_pagination_links() -> None:
+    mock = _GitHub()
+    mock.page_count = 3
+    mock.next_link_mode = "repository_id"
+    mock.pull_pages = {1: [_pr()], 2: [_pr()], 3: [_pr()]}
+    records = asyncio.run(
+        _transport(mock).list_pull_requests(
+            REPOSITORY_ID,
+            USER_ID,
+            expected_owner="acme",
+            expected_name="widget",
+        )
+    )
+    assert len(records) == 3
+    assert [
+        (request.url.path, request.url.params.get("page"))
+        for request in mock.requests
+        if request.url.path.endswith("/pulls")
+    ] == [("/repos/acme/widget/pulls", page) for page in ("1", "2", "3")]
+
+
+def test_list_rejects_pagination_link_for_another_repository_id() -> None:
+    mock = _GitHub()
+    mock.next_link_mode = "other_repository_id"
+    with pytest.raises(GitHubPRTransportError, match="pagination_invalid"):
+        asyncio.run(
+            _transport(mock).list_pull_requests(
+                REPOSITORY_ID,
+                USER_ID,
+                expected_owner="acme",
+                expected_name="widget",
+            )
+        )
 
 
 def test_list_rejects_foreign_pagination_link() -> None:
