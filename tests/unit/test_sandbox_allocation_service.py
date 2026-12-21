@@ -553,6 +553,38 @@ def test_unknown_stop_keeps_slot_and_does_not_repeat_provider_stop() -> None:
     asyncio.run(scenario())
 
 
+def test_stop_that_outlives_the_deadline_is_recorded_as_unknown() -> None:
+    class _HangingAllocation(_FakeAllocation):
+        async def stop(self) -> None:
+            self.stop_calls += 1
+            await asyncio.sleep(60)
+
+    async def scenario() -> None:
+        reservation = _reservation(status="running", is_new=False, provider_session_id="session-1")
+        store = _FakeStore(reservation=reservation)
+        allocation = _HangingAllocation(
+            reservation.provider_name,
+            "session-1",
+            sandbox_status="RUNNING",
+            session_status="RUNNING",
+        )
+        provider = _FakeProvider(observed=allocation)
+        service = _service(store, provider, deadline_seconds=0.2)
+        principal, _lease = _principal_lease()
+
+        with pytest.raises(SandboxAllocationServiceError, match="sandbox_stop_outcome_unknown"):
+            await service.stop(principal, reservation.allocation_id)
+
+        # The stop was authorized and sent, so its outcome must stay visible as
+        # uncertain instead of looking like an ordinary running sandbox.
+        assert allocation.stop_calls == 1
+        assert [call[0] for call in store.calls].count("authorize_stop") == 1
+        assert [call[0] for call in store.calls].count("mark_stop_unknown") == 1
+        assert store.reservation.status == "stop_unknown"
+
+    asyncio.run(scenario())
+
+
 def test_stopped_old_session_with_new_current_session_never_frees_slot_or_destroys_box() -> None:
     async def scenario() -> None:
         reservation = _reservation(

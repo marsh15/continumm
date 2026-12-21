@@ -338,13 +338,24 @@ class SandboxAllocationService:
             raise SandboxAllocationServiceError(error.code) from None
 
     async def stop(self, principal: Principal, allocation_id: UUID) -> AllocationReservation:
+        authorized_stops: list[AllocationReservation] = []
         try:
             async with asyncio.timeout(self._action_deadline_seconds):
-                return await self._stop_once(principal, allocation_id)
+                return await self._stop_once(principal, allocation_id, authorized_stops)
         except TimeoutError:
+            # This deadline starts first, so it cancels _stop_once before that
+            # method's own timeout handler runs. An authorized stop may have
+            # reached the provider: record it as uncertain, never as running.
+            for reservation in authorized_stops:
+                await self._mark_stop_unknown(principal, reservation)
             raise SandboxAllocationServiceError("sandbox_stop_outcome_unknown") from None
 
-    async def _stop_once(self, principal: Principal, allocation_id: UUID) -> AllocationReservation:
+    async def _stop_once(
+        self,
+        principal: Principal,
+        allocation_id: UUID,
+        authorized_stops: list[AllocationReservation],
+    ) -> AllocationReservation:
         """Stop only the persisted session ID once, then prove the whole box stopped."""
         reservation = await self._get_for_observation(principal, allocation_id)
         if reservation.status == "reserved":
@@ -412,6 +423,7 @@ class SandboxAllocationService:
                         return await self._observe_with_provider(
                             principal, reservation, connected_provider
                         )
+                    authorized_stops.append(reservation)
                     try:
                         await allocation.stop()
                     except SandboxEffectError as error:
