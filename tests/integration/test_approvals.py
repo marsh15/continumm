@@ -990,6 +990,39 @@ def test_stale_digest_access_and_base_cannot_authorize(
         _close_scenario(scenario)
 
 
+def test_only_rejection_is_accepted_after_the_base_moves(
+    t22_database: T22Database, tmp_path: Path
+) -> None:
+    import pytest
+
+    scenario = create_frozen_approval(t22_database, tmp_path)
+    try:
+        facts = scenario.facts_provider.facts
+        moved = _publication_facts(facts.repository_id, facts.github_user_id, base_sha="c" * 40)
+        scenario.facts_provider.facts = moved.facts
+        for decision in ("approve", "changes"):
+            with pytest.raises(ApprovalError, match="approval_base_branch_moved"):
+                _decide(scenario, decision)
+
+        scenario.facts_provider.facts = _publication_facts(
+            facts.repository_id, facts.github_user_id, base_sha="c" * 40, can_write=False
+        ).facts
+        with pytest.raises(ApprovalError):
+            _decide(scenario, "reject")
+        assert _read_approval(t22_database, scenario)["status"] == "pending"
+
+        scenario.facts_provider.facts = moved.facts
+        assert _decide(scenario, "reject").status == "rejected"
+        with t22_database.admin_engine.connect() as connection:
+            status = connection.execute(
+                text("SELECT status FROM runtime_private.runs WHERE run_id=:run"),
+                {"run": scenario.run.run_id},
+            ).scalar_one()
+        assert status == "failed"
+    finally:
+        _close_scenario(scenario)
+
+
 def test_concurrent_owner_decisions_accept_exactly_one(
     t22_database: T22Database, tmp_path: Path
 ) -> None:
