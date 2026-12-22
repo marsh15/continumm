@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
@@ -19,6 +20,7 @@ from continuum_api.runtime.agent_loop import (
     _validate_complete_response,
 )
 from continuum_api.runtime.provider_credentials import CredentialDispatchGrant
+from continuum_api.tools.schemas import fixed_model_tool_schemas
 
 
 @dataclass
@@ -332,6 +334,57 @@ def test_grant_is_request_bound_one_use_and_redacted() -> None:
     assert "sk-ant-test-never-log" not in repr(grant)
     assert "sk-ant-test-never-log" not in repr(adapter)
     assert len(client.messages.calls) == 1
+
+
+def test_fixed_tools_are_sent_without_keywords_that_strict_tool_use_rejects() -> None:
+    # Anthropic answers a strict tool schema containing any of these with HTTP 400.
+    rejected = {
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+        "maxItems",
+        "oneOf",
+        "not",
+    }
+
+    def keywords(schema: dict[str, Any]) -> set[str]:
+        found = set(schema)
+        for child in schema.get("properties", {}).values():
+            found |= keywords(child)
+        for child in schema.get("anyOf", []):
+            found |= keywords(child)
+        if "items" in schema:
+            found |= keywords(schema["items"])
+        return found
+
+    schemas = fixed_model_tool_schemas()
+    original = copy.deepcopy(schemas)
+    assert set().union(*(keywords(tool["parameters"]) for tool in schemas)) & rejected
+    request = _request().model_copy(update={"tool_schemas": schemas})
+    client = _FakeClient(_response())
+    adapter = AnthropicModelAdapter(client_factory=_factory_for(client, []))
+
+    _run(adapter.complete_with_grant(request, _grant(request)))
+
+    sent = {tool["name"]: tool for tool in client.messages.calls[0]["tools"]}
+    assert set(sent) == {tool["name"] for tool in schemas}
+    for tool in schemas:
+        sent_schema = sent[tool["name"]]["input_schema"]
+        assert sent[tool["name"]]["strict"] is True
+        assert not keywords(sent_schema) & rejected
+        assert set(sent_schema["properties"]) == set(tool["parameters"]["properties"])
+        assert sent_schema["required"] == tool["parameters"]["required"]
+        assert sent_schema["additionalProperties"] is False
+    # The limits still reach the model, which local argument validation enforces.
+    max_entries = sent["list_files"]["input_schema"]["properties"]["max_entries"]
+    assert "minimum: 1" in max_entries["description"]
+    assert "maximum: 100" in max_entries["description"]
+    assert (
+        "maxItems: 10" in sent["apply_patch"]["input_schema"]["properties"]["edits"]["description"]
+    )
+    assert schemas == original
 
 
 def test_invalid_schema_fails_before_provider_dispatch() -> None:

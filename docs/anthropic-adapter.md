@@ -12,6 +12,9 @@ and deletion rules.
 Only the supported workspace tools are sent. Each tool uses a strict object
 schema with all properties required and `additionalProperties=false`, and the
 adapter requests `tool_choice=auto` with `disable_parallel_tool_use=true`.
+Strict tool use rejects range and size keywords such as `maximum` and
+`maxItems` with HTTP 400, so the SDK's `transform_schema` moves them into field
+descriptions. The local tool contracts still enforce those limits.
 Provider `tool_use` IDs and content order are retained. The durable loop
 validates the complete response and each argument against local tool
 contracts before persisting any invocation.
@@ -54,5 +57,7 @@ closed with `live_evaluation_harness_unavailable`; no provider request is sent.
   stateless history, cache usage, stop reasons and content blocks.
 - [Tool use guide](https://platform.claude.com/docs/en/agents-and-tools/tool-use/how-tool-use-works):
   `tool_use` / `tool_result` correlation and continuation.
+- [Schema rules](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules):
+  JSON Schema keywords that strict tool use accepts and rejects.
 - [Sonnet 5.5 migration guide](https://platform.claude.com/docs/en/models/sonnet-5-5/migration-guide):
   supported model configuration and behavior.

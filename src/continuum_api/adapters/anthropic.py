@@ -9,7 +9,13 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
-from anthropic import APIConnectionError, APIStatusError, APITimeoutError, AsyncAnthropic
+from anthropic import (
+    APIConnectionError,
+    APIStatusError,
+    APITimeoutError,
+    AsyncAnthropic,
+    transform_schema,
+)
 from pydantic import SecretStr
 
 from continuum_api.credentials import CredentialProvider
@@ -195,11 +201,18 @@ def _tools(schemas: tuple[dict[str, Any], ...]) -> list[dict[str, Any]]:
         ):
             raise AnthropicAdapterError("anthropic_tool_schema_invalid")
         _strict_schema(parameters)
+        # Strict tool use rejects range and size keywords such as "maximum" with
+        # HTTP 400. Move them into descriptions; the durable loop still enforces
+        # them when it validates each call against the local tool contracts.
+        try:
+            input_schema = transform_schema(parameters)
+        except (AssertionError, AttributeError, TypeError, ValueError):
+            raise AnthropicAdapterError("anthropic_tool_schema_invalid") from None
         tools.append(
             {
                 "name": name,
                 "description": description,
-                "input_schema": parameters,
+                "input_schema": input_schema,
                 "strict": True,
             }
         )
