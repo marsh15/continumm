@@ -310,8 +310,13 @@ def export_owner(
     key: bytes,
     *,
     now: datetime | None = None,
+    runner: asyncio.Runner | None = None,
 ) -> dict[str, Any]:
-    """Export one account's current run state and verified source objects."""
+    """Export one account's current run state and verified source objects.
+
+    A caller that closes an async ``object_reader`` must pass the ``runner`` it
+    closes it with, because pooled connections belong to one event loop.
+    """
     if len(key) != 32:
         raise PortableExportError("export_key_invalid")
     created_at = (now or datetime.now(UTC)).astimezone(UTC)
@@ -403,31 +408,11 @@ def export_owner(
     except SQLAlchemyError:
         raise PortableExportError("export_database_unavailable") from None
 
-    objects: dict[str, bytes] = {}
-    total_object_bytes = 0
-    if len(artifact_rows) > MAX_ARTIFACTS:
-        raise PortableExportError("export_artifact_limit")
-    for artifact in artifact_rows:
-        object_key = artifact.get("object_key")
-        archive_sha = _digest_hex(artifact.get("archive_sha256"))
-        tree_sha = _digest_hex(artifact.get("tree_sha256"))
-        if not isinstance(object_key, str) or not archive_sha or not tree_sha:
-            raise PortableExportError("export_artifact_reference_invalid")
-        try:
-            content = _download_sync(object_reader, object_key)
-            verify_archive(
-                content,
-                expected_archive_sha256=archive_sha,
-                expected_tree_sha256=tree_sha,
-            )
-        except PortableExportError:
-            raise
-        except Exception:
-            raise PortableExportError("export_artifact_verification_failed") from None
-        total_object_bytes += len(content)
-        if total_object_bytes > MAX_PACKAGE_BYTES // 2:
-            raise PortableExportError("export_artifact_byte_limit")
-        objects[f"objects/{archive_sha}.tar.gz"] = content
+    if runner is None:
+        with asyncio.Runner() as own_runner:
+            objects = _download_objects(object_reader, artifact_rows, own_runner)
+    else:
+        objects = _download_objects(object_reader, artifact_rows, runner)
 
     export_id = uuid4()
     manifest = {
@@ -738,10 +723,42 @@ def _unresolved_effects(
     )
 
 
-def _download_sync(reader: ObjectReader, object_key: str) -> bytes:
+def _download_objects(
+    reader: ObjectReader, artifact_rows: Sequence[Mapping[str, Any]], runner: asyncio.Runner
+) -> dict[str, bytes]:
+    """Download and verify every artifact on one event loop, within package limits."""
+    objects: dict[str, bytes] = {}
+    total_object_bytes = 0
+    if len(artifact_rows) > MAX_ARTIFACTS:
+        raise PortableExportError("export_artifact_limit")
+    for artifact in artifact_rows:
+        object_key = artifact.get("object_key")
+        archive_sha = _digest_hex(artifact.get("archive_sha256"))
+        tree_sha = _digest_hex(artifact.get("tree_sha256"))
+        if not isinstance(object_key, str) or not archive_sha or not tree_sha:
+            raise PortableExportError("export_artifact_reference_invalid")
+        try:
+            content = _download_sync(reader, object_key, runner)
+            verify_archive(
+                content,
+                expected_archive_sha256=archive_sha,
+                expected_tree_sha256=tree_sha,
+            )
+        except PortableExportError:
+            raise
+        except Exception:
+            raise PortableExportError("export_artifact_verification_failed") from None
+        total_object_bytes += len(content)
+        if total_object_bytes > MAX_PACKAGE_BYTES // 2:
+            raise PortableExportError("export_artifact_byte_limit")
+        objects[f"objects/{archive_sha}.tar.gz"] = content
+    return objects
+
+
+def _download_sync(reader: ObjectReader, object_key: str, runner: asyncio.Runner) -> bytes:
     result = reader.download(object_key)
     if inspect.isawaitable(result):
-        return cast(bytes, asyncio.run(cast(Any, result)))
+        return cast(bytes, runner.run(cast(Any, result)))
     if not isinstance(result, bytes):
         raise PortableExportError("export_object_invalid")
     return result

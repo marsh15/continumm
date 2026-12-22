@@ -56,6 +56,7 @@ def main(argv: list[str] | None = None) -> int:
 
         engine = create_runtime_engine(settings.runtime_database_url.get_secret_value())
         storage = None
+        runner = asyncio.Runner()
         try:
             if args.operation == "export":
                 if not settings.supabase_url or settings.supabase_secret_key is None:
@@ -76,13 +77,17 @@ def main(argv: list[str] | None = None) -> int:
                     storage,
                     args.output_dir,
                     key,
+                    runner=runner,
                 )
             else:
                 result = restore_check(args.file, engine, args.quarantine_dir, key)
         finally:
-            if storage is not None:
-                asyncio.run(storage.aclose())
-            engine.dispose()
+            try:
+                if storage is not None:
+                    runner.run(storage.aclose())
+            finally:
+                runner.close()
+                engine.dispose()
     except PortableExportError as error:
         print(json.dumps({"ok": False, "error_code": error.code}, separators=(",", ":")))
         return 1
