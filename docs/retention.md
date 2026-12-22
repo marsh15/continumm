@@ -12,7 +12,7 @@ The run-content inventory is scrubbed across:
 - Pinned task context, issue snapshots, source receipts, model inputs, continuation context, model responses, and tool arguments.
 - Validation results, test output, accepted activity payloads, timeline event payloads, approval manifests, and revision feedback.
 - Accepted GitHub command payloads and provider or sandbox copies when a stable external reference is available.
-- Raw webhook bodies under their independent deadline: 24 hours after processing, and never later than 72 hours after receipt.
+- Raw webhook bodies under their independent deadline: 24 hours after processing, and never later than 72 hours after receipt. A delivery that expires before processing is closed at the same time.
 
 Database rows keep only the run status, record identities, provenance, and existing digests needed for history and replay prevention. Reference pins never extend a mandatory deletion deadline. Committed object references remain charged until the configured deletion adapter confirms removal; cleanup outcome is idempotent and records `deleted`, `unknown`, or `unsupported`.
 

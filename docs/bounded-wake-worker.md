@@ -4,7 +4,7 @@ The API can now start a bounded background drain after its authenticated wake
 receipt commits. `CONTINUUM_ENABLE_WAKE_WORKER=0` remains the default in both
 `.env.example` and the Render Blueprint. No hosted execution is claimed.
 
-Apply migrations through `20261129_33` with the separate migration identity. Provision
+Apply migrations through `20261222_34` with the separate migration identity. Provision
 `continuum_wake_worker` as a LOGIN NOINHERIT with its own password and no role memberships;
 its connection goes only in `CONTINUUM_WAKE_WORKER_DATABASE_URL`. The migration
 uses the NOLOGIN NOINHERIT `continuum_wake_worker_owner` for narrow SECURITY DEFINER
@@ -84,6 +84,9 @@ offered run across worker restarts and drain generations. Due work is ordered
 by availability and most recent offer, so a failed item goes behind work
 already waiting for its turn. An offer alone makes no change to the underlying
 delivery or job state.
+
+A delivery still unprocessed after 72 hours loses its body to retention cleanup.
+The same step closes it, so it cannot hold up newer deliveries.
 
 ## Verification
 
