@@ -25,8 +25,11 @@ _SAFE_PROVIDER_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 _ALLOWED_TOOL_NAMES = frozenset({"list_files", "read_file", "search_text", "apply_patch", "diff"})
 _RECENT_TURNS = 3
 _SUMMARY_TEXT_CHARS = 512
-_OPENAI_HISTORY_ITEMS = 20
-_ANTHROPIC_HISTORY_MESSAGES = 40
+# Marks a context that repeats earlier results in the current user message.
+_VISIBLE_RESULTS = "recent_results"
+# Structural ceilings for the 30-turn run limit; the byte limit is the real bound.
+OPENAI_HISTORY_ITEM_LIMIT = 240
+ANTHROPIC_HISTORY_MESSAGE_LIMIT = 90
 
 
 class AgentContextError(ValueError):
@@ -76,6 +79,23 @@ def context_source_sha256(
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def current_user_context(context: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the part of a request context sent as its new user message.
+
+    The first message of a native conversation already holds the pinned task, so
+    later messages omit it. Contexts persisted before that rule repeat earlier
+    results and were sent whole; they must be reproduced exactly.
+    """
+    public = {
+        key: item
+        for key, item in context.items()
+        if key not in {_OPENAI_HISTORY, _ANTHROPIC_HISTORY}
+    }
+    if len(public) == len(context) or _VISIBLE_RESULTS in context:
+        return public
+    return {key: item for key, item in public.items() if key not in _INITIAL_KEYS}
+
+
 def build_agent_context(
     *,
     initial_context: Mapping[str, Any],
@@ -84,6 +104,7 @@ def build_agent_context(
     budget: Mapping[str, Any],
     revision_feedback: Mapping[str, Any] | None = None,
     context_limit_bytes: int = MAX_AGENT_CONTEXT_BYTES,
+    rebuild_of: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build context only from pinned inputs and accepted durable turn records.
 
@@ -91,6 +112,10 @@ def build_agent_context(
     ``response`` mappings, and ordered ``invocations``. An invocation carries
     ``provider_call_id``, ``tool_name``, and its accepted ``accepted_payload``.
     The caller must load and verify these records under its durable run lock.
+
+    Native history already carries every earlier result, so provider contexts do
+    not repeat them. ``rebuild_of`` is a persisted context being verified; one
+    written in the older repeating format is rebuilt in that format.
     """
     try:
         pinned = _validate_initial(initial_context)
@@ -132,14 +157,17 @@ def build_agent_context(
             visible.append(_visible_turn(index, response, invocations))
             history = _append_native_turn(model_id, history, public_context, response, invocations)
         history_limit = (
-            _OPENAI_HISTORY_ITEMS if model_id == openai_model_id else _ANTHROPIC_HISTORY_MESSAGES
+            OPENAI_HISTORY_ITEM_LIMIT
+            if model_id == openai_model_id
+            else ANTHROPIC_HISTORY_MESSAGE_LIMIT
         )
         if len(history) > history_limit:
             raise AgentContextError("agent_context_continuation_limit")
 
         current = dict(pinned)
         current["budget"] = dict(budget)
-        current.update(_visible_context(visible))
+        if key is None or (rebuild_of is not None and _VISIBLE_RESULTS in rebuild_of):
+            current.update(_visible_context(visible))
         if feedback is not None:
             current["revision_feedback"] = feedback
         if history and key is not None:
@@ -229,7 +257,8 @@ def _public_prior_context(
         raise AgentContextError("agent_context_history_invalid")
     _validate_budget(budget)
     expected: dict[str, Any] = {**pinned, "budget": dict(budget)}
-    expected.update(_visible_context(prior_visible))
+    if history_key is None or _VISIBLE_RESULTS in context:
+        expected.update(_visible_context(prior_visible))
     feedback = _validate_revision_feedback(context.get("revision_feedback"))
     if feedback is not None:
         expected["revision_feedback"] = feedback
@@ -237,7 +266,7 @@ def _public_prior_context(
         expected[history_key] = expected_history
     if dict(context) != expected:
         raise AgentContextError("agent_context_history_invalid")
-    return {key: item for key, item in expected.items() if key != history_key}
+    return current_user_context(expected)
 
 
 def _validate_revision_feedback(value: Mapping[str, Any] | None) -> dict[str, Any] | None:
@@ -467,7 +496,7 @@ def _visible_turn(
 def _visible_context(turns: list[dict[str, Any]]) -> dict[str, Any]:
     recent = turns[-_RECENT_TURNS:]
     older = turns[:-_RECENT_TURNS]
-    context: dict[str, Any] = {"recent_results": recent}
+    context: dict[str, Any] = {_VISIBLE_RESULTS: recent}
     if older:
         summaries = []
         for turn in older:
@@ -489,11 +518,7 @@ def _request_context_size(context: Mapping[str, Any], model_id: str) -> int:
     openai_model_id, _, scripted_model_id = _model_ids()
     history_key = _history_key(model_id)
     history = context.get(history_key, []) if history_key is not None else []
-    public = (
-        {key: item for key, item in context.items() if key != history_key}
-        if history_key is not None
-        else dict(context)
-    )
+    public = current_user_context(context)
     # Include wrappers used by the adapters for the current native user input.
     context_text = _json_text(public)
     if model_id == openai_model_id:

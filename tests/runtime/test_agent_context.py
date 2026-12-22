@@ -8,15 +8,18 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import SecretStr
 
+from continuum_api.adapters.anthropic import AnthropicModelAdapter
 from continuum_api.adapters.openai import OpenAIModelAdapter
 from continuum_api.runtime.agent_context import (
     AgentContextError,
     build_agent_context,
     canonicalize_initial_context,
     context_source_sha256,
+    current_user_context,
 )
 from continuum_api.runtime.agent_loop import (
     ANTHROPIC_MODEL_ID,
+    MAX_AGENT_TURNS_PER_RUN,
     OPENAI_MODEL_ID,
     ScriptedModelRequest,
 )
@@ -133,14 +136,16 @@ def test_provider_history_is_correlated_and_appended_once(model: str) -> None:
     assert len(history) == (10 if model == OPENAI_MODEL_ID else 6)
     assert "Inspecting files." in str(history)
     assert "ciphertext" in str(history) or "signed" in str(history)
-    assert [entry["tools"][0]["result"] for entry in next_request["recent_results"]] == [
-        {"paths": ["src/main.py"]},
-        {"paths": ["README.md"]},
-    ]
-
-    # The prior request appears once in history and is not copied into the new
-    # current-user context; the adapter will append that current context once.
-    assert str(history).count("inspect source") == 2
+    # Each result and the pinned task appear once in history. Later user messages
+    # repeat neither, while the persisted context keeps the task for verification.
+    assert "recent_results" not in next_request
+    assert "older_result_summaries" not in next_request
+    assert str(history).count("src/main.py") == 1
+    assert str(history).count("README.md") == 1
+    assert str(history).count("inspect source") == 1
+    assert next_request["task"] == _INITIAL["task"]
+    assert current_user_context(next_request) == {"budget": _BUDGET}
+    assert current_user_context(first_request) == first_request
     assert history_key in next_request
     if model == OPENAI_MODEL_ID:
         OpenAIModelAdapter().validate_request(
@@ -154,8 +159,68 @@ def test_provider_history_is_correlated_and_appended_once(model: str) -> None:
         )
 
 
+def _build(model: str, turns: list[dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
+    return build_agent_context(
+        initial_context=_INITIAL,
+        accepted_turns=turns,
+        model_id=model,
+        budget=_BUDGET,
+        **kwargs,
+    )
+
+
 @pytest.mark.parametrize("model", [OPENAI_MODEL_ID, ANTHROPIC_MODEL_ID])
-def test_older_visible_results_use_deterministic_structured_summaries(model: str) -> None:
+def test_native_history_supports_the_full_run_turn_limit(model: str) -> None:
+    turns: list[dict[str, Any]] = []
+    for index in range(MAX_AGENT_TURNS_PER_RUN - 1):
+        turns.append(_turn(model, _build(model, turns), call_id=f"call-{index}"))
+    context = _build(model, turns)
+    adapter = OpenAIModelAdapter() if model == OPENAI_MODEL_ID else AnthropicModelAdapter()
+    adapter.validate_request(
+        ScriptedModelRequest(
+            turn_id=uuid4(),
+            model_id=model,
+            context=context,
+            tool_schemas=(),
+            request_sha256="a" * 64,
+        )
+    )
+
+
+@pytest.mark.parametrize("model", [OPENAI_MODEL_ID, ANTHROPIC_MODEL_ID])
+def test_large_results_are_charged_to_the_context_once(model: str) -> None:
+    result = {"content": "x" * 8_000}
+    turns: list[dict[str, Any]] = []
+    for index in range(6):
+        turns.append(_turn(model, _build(model, turns), call_id=f"call-{index}", result=result))
+    assert str(_build(model, turns)).count("x" * 8_000) == 6
+
+
+@pytest.mark.parametrize("model", [OPENAI_MODEL_ID, ANTHROPIC_MODEL_ID])
+def test_turns_persisted_in_the_repeating_format_still_verify(model: str) -> None:
+    # Before the format change every context held "recent_results" and was sent whole.
+    old_first = {**_INITIAL, "budget": _BUDGET, "recent_results": []}
+    assert _build(model, [], rebuild_of=old_first) == old_first
+    turns = [_turn(model, old_first)]
+    prepared = _build(model, turns, rebuild_of=old_first)
+    assert prepared["recent_results"][0]["tools"][0]["result"] == {"paths": ["src/main.py"]}
+    assert current_user_context(prepared)["task"] == _INITIAL["task"]
+
+    # An old prepared turn completes, then the same run continues in the new format.
+    turns.append(_turn(model, prepared, call_id="call-2"))
+    context = _build(model, turns)
+    history_key = next(key for key in context if key.endswith(("_items", "_messages")))
+    assert "recent_results" not in context
+    assert str(context[history_key]).count("inspect source") == 2
+    assert "recent_results" in str(context[history_key])
+
+    tampered = {**prepared, "recent_results": []}
+    with pytest.raises(AgentContextError, match="agent_context_history_invalid"):
+        _build(model, [turns[0], _turn(model, tampered, call_id="call-2")])
+
+
+def test_older_visible_results_use_deterministic_structured_summaries() -> None:
+    model = _SCRIPTED_MODEL_ID
     accepted_turns: list[dict[str, Any]] = []
     context = build_agent_context(
         initial_context=_INITIAL,
@@ -165,25 +230,6 @@ def test_older_visible_results_use_deterministic_structured_summaries(model: str
     )
     for index in range(4):
         text = f"completed step {index + 1}"
-        continuation: dict[str, Any]
-        if model == OPENAI_MODEL_ID:
-            continuation = {
-                "items": [
-                    {
-                        "type": "message",
-                        "role": "assistant",
-                        "content": [{"type": "output_text", "text": text}],
-                    }
-                ]
-            }
-        else:
-            continuation = {
-                "assistant_message": {
-                    "role": "assistant",
-                    "content": [{"type": "text", "text": text}],
-                },
-                "message_id": f"message-{index + 1}",
-            }
         accepted_turns.append(
             {
                 "model_id": model,
@@ -194,7 +240,7 @@ def test_older_visible_results_use_deterministic_structured_summaries(model: str
                     "model_id": model,
                     "output_text": text,
                     "calls": [],
-                    "continuation": continuation,
+                    "continuation": None,
                 },
                 "invocations": [],
             }

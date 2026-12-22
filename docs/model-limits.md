@@ -23,6 +23,14 @@ remote token-count request and can differ from provider billing usage. The
 canonical request plus provider continuation is limited to 65,536 UTF-8 bytes;
 required native continuation is never silently truncated or dropped.
 
+Provider history already carries the pinned task and every accepted tool
+result, so later user messages repeat neither; they hold the current budget and
+any revision feedback. The persisted context still records the pinned task for
+verification. Turns persisted in the older format, which repeated recent
+results in each message, are verified and replayed exactly as they were sent.
+In practice the byte limit and input budget end a run before 30 turns when tool
+results are large: 8 KB reads allow about seven turns.
+
 Known provider usage settles the corresponding token reservation from the
 reported totals. If a provider reports more than reserved, the known amount is
 recorded and the run's budget is latched as exceeded; no tool calls are

@@ -13,6 +13,7 @@ from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpe
 from pydantic import SecretStr
 
 from continuum_api.credentials import CredentialProvider
+from continuum_api.runtime.agent_context import OPENAI_HISTORY_ITEM_LIMIT, current_user_context
 from continuum_api.runtime.agent_loop import (
     MAX_AGENT_OUTPUT_TOKENS,
     OPENAI_MODEL_ID,
@@ -147,13 +148,11 @@ class OpenAIModelAdapter:
 
 def _input_items(context: dict[str, Any]) -> list[dict[str, Any]]:
     prior: object = context.get("openai_continuation_items", [])
-    if not isinstance(prior, list) or len(prior) > 20:
+    if not isinstance(prior, list) or len(prior) > OPENAI_HISTORY_ITEM_LIMIT:
         raise OpenAIAdapterError("openai_continuation_invalid")
     if any(not isinstance(item, dict) or not _valid_continuation_item(item) for item in prior):
         raise OpenAIAdapterError("openai_continuation_invalid")
-    public_context = {
-        key: value for key, value in context.items() if key != "openai_continuation_items"
-    }
+    public_context = current_user_context(context)
     try:
         encoded_prior = json.dumps(prior, ensure_ascii=False, separators=(",", ":"))
         encoded_context = json.dumps(public_context, ensure_ascii=False, separators=(",", ":"))
