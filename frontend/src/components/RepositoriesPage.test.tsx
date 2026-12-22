@@ -105,6 +105,25 @@ describe("repository settings", () => {
     expect(screen.getByText("a".repeat(40))).toBeInTheDocument();
   });
 
+  it("does not save defaults while the saved key list is unavailable", async () => {
+    const user = userEvent.setup();
+    const writes: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method) writes.push(init.method);
+      if (String(input) === "/api/v1/credentials") {
+        return json({ code: "credential_storage_unavailable", message: "Unavailable", retryable: true, request_id: "test" }, 503);
+      }
+      return json({ repositories: [{ ...repository, provider: "openai", credential_id: "f48f3a9a-5f95-4efa-8a67-b6eecafc9120" }] });
+    }));
+
+    renderPage();
+    const save = await screen.findByRole("button", { name: "Save defaults" });
+    await screen.findByRole("alert", { name: "Could not load repository settings" });
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(writes).toEqual([]);
+  });
+
   it("only offers active credentials matching the selected provider", async () => {
     const user = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
