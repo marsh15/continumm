@@ -288,6 +288,60 @@ def test_github_approval_uses_shared_transition_and_replays_result(
         _close_scenario(scenario)
 
 
+def test_decision_replay_after_lost_command_result_keeps_the_real_outcome(
+    t38_database: T22Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario = create_frozen_approval(t38_database, tmp_path)
+    try:
+        approval = scenario.frozen_receipt
+        assert approval is not None
+        github_user_id = _register(t38_database, scenario.principal, _REPOSITORY_ID)
+
+        def accept(body: str) -> Any:
+            event = _event(
+                body,
+                repository_id=_REPOSITORY_ID,
+                author_id=github_user_id,
+                issue_id=77_011,
+                issue_number=1,
+            )
+            reader = _CurrentComment()
+            reader.value = _snapshot(event)
+            return asyncio.run(
+                GitHubCommandService(
+                    t38_database.runtime_engine, scenario.principal, reader
+                ).accept_created_comment(event)
+            )
+
+        processor = GitHubCommandProcessor(
+            t38_database.runtime_engine,
+            scenario.principal,
+            scenario.service,
+            CancellationService(t38_database.runtime_engine, scenario.principal),
+        )
+        body = f"/continumm approve {approval.approval_id} {approval.manifest_sha256.hex()}"
+        accepted = accept(body)
+
+        async def lose_result(_receipt: Any, _result: Any) -> None:
+            raise RuntimeError("synthetic lost command result")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(processor, "_store_result", lose_result)
+            with pytest.raises(RuntimeError, match="synthetic lost command result"):
+                asyncio.run(processor.execute(accepted))
+
+        # The approval committed, so the retry must report it, not a rejection.
+        replay = asyncio.run(processor.execute(accepted))
+        assert replay.kind == "decision"
+        assert replay.approval_status == "approved"
+        assert replay.run_id == scenario.run.run_id
+
+        # A different comment has no recorded decision and still finds it stale.
+        assert asyncio.run(processor.execute(accept(body))).kind == "rejected"
+    finally:
+        _close_scenario(scenario)
+
+
 def test_command_target_must_match_repository_issue_and_current_comment(
     t38_database: T22Database, tmp_path: Path
 ) -> None:
