@@ -21,6 +21,9 @@ HTTP reads use fixed public service origins, request-scoped GitHub credentials,
 disabled redirects and environment proxy inheritance, a finite total deadline,
 and aggregate byte/request limits. Returned URLs do not authorize arbitrary
 outbound requests. Rate-limit responses stop the check without automatic retry.
+Failures of GitHub, a package index, or this service save the result as `error`
+and can be retried. Only a fault in the repository or its lockfile saves
+`ineligible`, which the API reports as a non-retryable `422`.
 Compressed metadata responses are rejected before decoding; clients explicitly
 request identity encoding.
 

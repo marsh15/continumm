@@ -37,6 +37,23 @@ PrincipalResolver = Callable[[Request], Principal | Awaitable[Principal]]
 CsrfGuard = Callable[[Request], bool | Awaitable[bool]]
 AuthorizationFactory = Callable[[Principal], Any]
 _MAX_BODY_BYTES = 8192
+# Failures of GitHub, a package index, or this service. The same commit can pass
+# later, so they never mark the repository ineligible.
+_SERVICE_FAILURES = frozenset(
+    {
+        "repository_access_denied",
+        "repository_actor_unavailable",
+        "repository_api_origin_invalid",
+        "repository_authorization_pending",
+        "repository_authorization_unavailable",
+        "repository_read_failed",
+        "repository_read_rate_limited",
+        "repository_read_transport",
+        "repository_redirect_unsupported",
+        "repository_response_encoding_unsupported",
+        "repository_response_invalid",
+    }
+)
 _SHA_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 
 
@@ -429,22 +446,7 @@ class RepositoryOnboardingService:
                 profile_version=row["profile_version"],
             )
         except RepositoryPreflightError as error:
-            status = (
-                "ineligible"
-                if error.code.startswith("repository_")
-                and error.code
-                not in {
-                    "repository_preflight_storage_unavailable",
-                    "repository_preflight_state_unavailable",
-                    "repository_preflight_in_progress",
-                    "repository_preflight_rate_limited",
-                    "repository_preflight_timeout",
-                    "repository_authorization_pending",
-                    "repository_authorization_unavailable",
-                    "repository_access_denied",
-                }
-                else "error"
-            )
+            status = "error" if _is_service_failure(error.code) else "ineligible"
             saved = await asyncio.to_thread(
                 self._save_check_error,
                 registration_id,
@@ -817,13 +819,16 @@ def _authorization_status(code: str) -> int:
     return 503
 
 
+def _is_service_failure(code: str) -> bool:
+    """Return whether a check failed without judging the repository itself."""
+    return code in _SERVICE_FAILURES or code.startswith("repository_preflight_")
+
+
 def _preflight_status(code: str) -> int:
     if code in {"repository_access_denied", "repository_actor_unavailable"}:
         return 403
-    if "invalid" in code or "unsupported" in code or "ineligible" in code:
-        return 422
     if "rate_limited" in code:
         return 429
     if "in_progress" in code:
         return 409
-    return 503
+    return 503 if _is_service_failure(code) else 422
