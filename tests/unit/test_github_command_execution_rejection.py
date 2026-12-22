@@ -78,6 +78,12 @@ def test_record_rejection_adopts_an_existing_result_without_overwrite(monkeypatc
         "github_command_target_not_found",
         "github_command_approval_stale",
         "approval_expired",
+        "approval_base_branch_moved",
+        "approval_revisions_exhausted",
+        "approval_feedback_invalid",
+        # Named permanent codes win over the "provider" and "unavailable" markers.
+        "repository_provider_default_required",
+        "credential_unavailable",
     ],
 )
 def test_execute_records_known_permanent_command_rejections(monkeypatch, code: str) -> None:

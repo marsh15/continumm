@@ -50,7 +50,10 @@ _PERMANENT_COMMAND_REJECTIONS = frozenset(
         "approval_candidate_stale_or_expired",
         "approval_candidate_lineage_mismatch",
         "approval_candidate_result_hash_mismatch",
+        "approval_base_branch_moved",
+        "approval_feedback_invalid",
         "approval_feedback_unexpected",
+        "approval_revisions_exhausted",
         "approval_idempotency_key_invalid",
         "admission_source_invalid",
         "admission_task_invalid",
@@ -68,18 +71,6 @@ _PERMANENT_COMMAND_REJECTIONS = frozenset(
         "setup_continuation_content_expired",
         "setup_continuation_content_corrupt",
     }
-)
-_RETRYABLE_ERROR_MARKERS = (
-    "unavailable",
-    "pending",
-    "timeout",
-    "storage",
-    "unverifiable",
-    "authorization",
-    "provider",
-    "rate_limit",
-    "request_limit",
-    "response_limit",
 )
 
 
@@ -315,6 +306,7 @@ class GitHubCommandProcessor:
         self, receipt: GitHubCommandReceipt, command: NormalizedGitHubCommand
     ) -> GitHubCommandResult:
         assert command.target_id is not None
+        idempotency_key = f"github:{receipt.repository_id}:{receipt.comment_id}"
         try:
             approval_id = UUID(command.target_id)
             binding = await asyncio.to_thread(
@@ -322,6 +314,7 @@ class GitHubCommandProcessor:
                 approval_id,
                 receipt.repository_id,
                 receipt.issue_number,
+                idempotency_key,
             )
             if command.kind == "approve":
                 if command.action_sha256 != binding["manifest_sha256"]:
@@ -333,7 +326,7 @@ class GitHubCommandProcessor:
                 manifest_sha256=binding["manifest_sha256"],
                 decision=decision,
                 feedback=accepted_feedback,
-                idempotency_key=f"github:{receipt.repository_id}:{receipt.comment_id}",
+                idempotency_key=idempotency_key,
             )
             return GitHubCommandResult(
                 "decision",
@@ -365,8 +358,13 @@ class GitHubCommandProcessor:
             raise GitHubCommandError("github_command_target_not_found")
 
     def _approval_binding(
-        self, approval_id: UUID, repository_id: int, issue_number: int
+        self, approval_id: UUID, repository_id: int, issue_number: int, idempotency_key: str
     ) -> Mapping[Any, Any]:
+        """Bind a decision to its approval, which must be pending or already decided by it.
+
+        A decision can commit before its command result is stored. The retry must
+        then reach the approval service, which replays the recorded decision.
+        """
         with self._engine.begin() as connection:
             RuntimeRepository(connection, self._principal)
             row = (
@@ -376,13 +374,23 @@ class GitHubCommandProcessor:
                         "encode(approval.manifest_sha256, 'hex') AS manifest_sha256, "
                         "run.deadline_at, run.revision, run.status AS run_status, "
                         "run.github_repository_id AS repository_id, run.issue_number, "
+                        "EXISTS (SELECT 1 FROM runtime_private.approval_commands AS decided "
+                        "WHERE decided.owner_id=approval.owner_id "
+                        "AND decided.idempotency_key=:key "
+                        "AND decided.receipt->>'approval_id'=CAST(approval.approval_id AS text) "
+                        "AND decided.created_at>clock_timestamp()-interval '24 hours') "
+                        "AS decided_by_command, "
                         "clock_timestamp() AS database_now "
                         "FROM runtime_private.approvals AS approval "
                         "JOIN runtime_private.runs AS run "
                         "USING (owner_id, run_id) WHERE approval.owner_id=:owner "
                         "AND approval.approval_id=:approval"
                     ),
-                    {"owner": self._principal.account_id, "approval": approval_id},
+                    {
+                        "owner": self._principal.account_id,
+                        "approval": approval_id,
+                        "key": idempotency_key,
+                    },
                 )
                 .mappings()
                 .one_or_none()
@@ -391,10 +399,15 @@ class GitHubCommandProcessor:
             row is None
             or row["repository_id"] != repository_id
             or row["issue_number"] != issue_number
-            or row["status"] != "pending"
-            or row["run_status"] != "waiting_approval"
-            or row["deadline_at"] is None
-            or row["deadline_at"] <= row["database_now"]
+            or (
+                not row["decided_by_command"]
+                and (
+                    row["status"] != "pending"
+                    or row["run_status"] != "waiting_approval"
+                    or row["deadline_at"] is None
+                    or row["deadline_at"] <= row["database_now"]
+                )
+            )
         ):
             raise GitHubCommandError("github_command_approval_stale")
         return row
@@ -534,12 +547,8 @@ def _valid_console_url(value: str) -> bool:
 
 
 def _is_permanent_rejection(error: GitHubCommandError) -> bool:
-    code = error.code
-    return (
-        error.retryable is False
-        and code in _PERMANENT_COMMAND_REJECTIONS
-        and not any(marker in code for marker in _RETRYABLE_ERROR_MARKERS)
-    )
+    # Only listed codes are permanent; anything else stays pending for a retry.
+    return error.retryable is False and error.code in _PERMANENT_COMMAND_REJECTIONS
 
 
 def _result_from_json(value: Mapping[str, Any], *, duplicate: bool) -> GitHubCommandResult:
