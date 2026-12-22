@@ -318,9 +318,9 @@ function DeleteRunSection({ runId }: { runId: string }) {
   const mutation = useMutation({
     mutationFn: () => deleteRun(runId),
     onSuccess: async () => {
-      queryClient.removeQueries({ queryKey: ["run", runId] });
-      await queryClient.invalidateQueries({ queryKey: ["runs"] });
       navigate("/runs");
+      queryClient.removeQueries({ predicate: (query) => query.queryKey.includes(runId) });
+      await queryClient.invalidateQueries({ queryKey: ["runs"], exact: true });
     },
   });
   return (

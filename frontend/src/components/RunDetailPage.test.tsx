@@ -621,6 +621,7 @@ describe("run detail", () => {
           return jsonResponse({ accepted: true, cleanup_pending: 0, scope: "run", state: "deleted", subject_id: RUN_ONE }, 202);
         }
         if (url.pathname === "/api/v1/runs") return jsonResponse({ runs: [] });
+        if (deletes.length > 0 && url.pathname.includes(RUN_ONE)) return apiError("not_found", "Not found.", 404);
         if (url.pathname.endsWith("/events")) return jsonResponse(page(RUN_ONE));
         if (url.pathname.includes("/external-effects")) return jsonResponse(emptyEffects(RUN_ONE));
         if (url.pathname.startsWith("/api/v1/repositories") || url.pathname.startsWith("/api/v1/credentials")) {
@@ -629,13 +630,19 @@ describe("run detail", () => {
         return jsonResponse(snapshot(RUN_ONE));
       }),
     );
-    renderRun();
+    const { queryClient } = renderRun();
+    // The app keeps unused entries for minutes; the test client drops them at once.
+    queryClient.setQueryDefaults(["runs", RUN_ONE], { gcTime: Infinity });
+    queryClient.setQueryDefaults(["run-review"], { gcTime: Infinity });
+    queryClient.setQueryData(["run-review", RUN_ONE], { diff: "deleted content" });
 
     fireEvent.click(await screen.findByRole("button", { name: "Delete run" }));
     expect(deletes).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
     expect(await screen.findByRole("heading", { name: "Tasks" })).toBeInTheDocument();
     expect(deletes).toEqual([`/api/v1/runs/${RUN_ONE}`]);
+    const cached = queryClient.getQueryCache().getAll().filter((query) => query.queryKey.includes(RUN_ONE));
+    expect(cached.filter((query) => query.state.data !== undefined)).toEqual([]);
     document.cookie = "csrf_token=; Max-Age=0; path=/";
   });
 });

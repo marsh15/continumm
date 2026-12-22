@@ -106,9 +106,11 @@ function eligibleCredential(credentials: RepositoryCredential[], provider: Repos
 function RepositoryCard({
   repository,
   credentials,
+  credentialsLoaded,
 }: {
   repository: RepositoryRegistration;
   credentials: RepositoryCredential[];
+  credentialsLoaded: boolean;
 }) {
   const queryClient = useQueryClient();
   const [profile, setProfile] = useState(repository.profile_id);
@@ -188,7 +190,8 @@ function RepositoryCard({
             </div>
           </div>
         </fieldset>
-        <button className="text-button" type="submit" disabled={saveMutation.isPending || checkMutation.isPending}>
+        {/* Without the key list, saving would clear the stored default key. */}
+        <button className="text-button" type="submit" disabled={!credentialsLoaded || saveMutation.isPending || checkMutation.isPending}>
           {saveMutation.isPending ? "Saving defaults…" : "Save defaults"}
         </button>
       </form>
@@ -481,7 +484,7 @@ export function RepositoriesPage() {
             ) : null}
             {repositoriesQuery.data && repositoriesQuery.data.repositories.length > 0 ? (
               <ul className="repository-list" aria-label="Registered repositories">
-                {repositoriesQuery.data.repositories.map((repository) => <li key={repository.id}><RepositoryCard repository={repository} credentials={credentials} /></li>)}
+                {repositoriesQuery.data.repositories.map((repository) => <li key={repository.id}><RepositoryCard repository={repository} credentials={credentials} credentialsLoaded={credentialsQuery.data !== undefined} /></li>)}
               </ul>
             ) : null}
           </section>
