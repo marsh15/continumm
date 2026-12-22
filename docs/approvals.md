@@ -87,5 +87,9 @@ repository name, default branch, branch head, and a `RepositoryAccessProof` for
 the signed-in GitHub numeric user. The built-in default provider fails closed.
 Installing the GitHub App alone is not considered user write permission. T29
 provides the [configured verifier and repository facts](github-authorization.md);
-the default remains unavailable without server configuration. If the default branch or its head changes after freeze, decision or
-dispatch authorization fails and requires a new reviewed run.
+the default remains unavailable without server configuration. If the default
+branch or its head changes after freeze, approval, change requests, and dispatch
+authorization fail and require a new reviewed run. The owner can still reject the
+candidate, because rejection publishes nothing. It needs the same current write
+access. A review page opened after the base moves cannot load the candidate, so
+the owner then rejects with a GitHub command or cancels the run.

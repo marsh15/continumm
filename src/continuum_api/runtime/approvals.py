@@ -1051,7 +1051,9 @@ class ApprovalService:
             context["repository_id"], context["github_user_id"]
         )
         _validate_publication_facts(facts, context["repository_id"], context["github_user_id"])
-        _validate_approved_base(context, facts)
+        if decision != "reject":
+            # Rejecting publishes nothing, so an outdated base must not block it.
+            _validate_approved_base(context, facts)
         receipt = self._decide_locked(
             approval_id,
             expected_digest,
