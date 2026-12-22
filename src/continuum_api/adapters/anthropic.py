@@ -19,6 +19,10 @@ from anthropic import (
 from pydantic import SecretStr
 
 from continuum_api.credentials import CredentialProvider
+from continuum_api.runtime.agent_context import (
+    ANTHROPIC_HISTORY_MESSAGE_LIMIT,
+    current_user_context,
+)
 from continuum_api.runtime.agent_loop import (
     ANTHROPIC_MODEL_ID,
     MAX_AGENT_OUTPUT_TOKENS,
@@ -154,7 +158,7 @@ class AnthropicModelAdapter:
 
 def _messages(context: dict[str, Any]) -> list[dict[str, Any]]:
     prior = context.get("anthropic_continuation_messages", [])
-    if not isinstance(prior, list) or len(prior) > 40:
+    if not isinstance(prior, list) or len(prior) > ANTHROPIC_HISTORY_MESSAGE_LIMIT:
         raise AnthropicAdapterError("anthropic_continuation_invalid")
     if any(
         not isinstance(message, dict)
@@ -163,9 +167,7 @@ def _messages(context: dict[str, Any]) -> list[dict[str, Any]]:
         for message in prior
     ):
         raise AnthropicAdapterError("anthropic_continuation_invalid")
-    public_context = {
-        key: value for key, value in context.items() if key != "anthropic_continuation_messages"
-    }
+    public_context = current_user_context(context)
     try:
         encoded_prior = json.dumps(prior, ensure_ascii=False, separators=(",", ":"))
         encoded_context = json.dumps(public_context, ensure_ascii=False, separators=(",", ":"))

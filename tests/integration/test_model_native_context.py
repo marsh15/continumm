@@ -219,14 +219,12 @@ def _native_prior_and_assertions(
         assert output["call_id"] == "call_read_source"
         assert json.loads(output["output"]) == accepted_result
         assert "openai_continuation_items" not in items[-1]["content"][0]["text"]
-        assert (
-            sum(
-                "src/app.py" in item.get("content", [{}])[0].get("text", "")
-                for item in items
-                if item.get("role") == "user"
-            )
-            == 2
-        )
+        # The task and accepted result are sent once, not repeated in later messages.
+        assert [
+            "src/app.py" in item["content"][0]["text"]
+            for item in items
+            if item.get("role") == "user"
+        ] == [True, False]
         return
 
     messages = sent[1]["messages"]
@@ -238,14 +236,12 @@ def _native_prior_and_assertions(
     assert tool_result["tool_use_id"] == "toolu_read_source"
     assert json.loads(tool_result["content"]) == accepted_result
     assert "anthropic_continuation_messages" not in messages[-1]["content"]
-    assert (
-        sum(
-            "src/app.py" in message["content"]
-            for message in messages
-            if isinstance(message["content"], str)
-        )
-        == 2
-    )
+    # The task and accepted result are sent once, not repeated in later messages.
+    assert [
+        "src/app.py" in message["content"]
+        for message in messages
+        if isinstance(message["content"], str)
+    ] == [True, False]
 
 
 @pytest.mark.parametrize("provider", [CredentialProvider.OPENAI, CredentialProvider.ANTHROPIC])

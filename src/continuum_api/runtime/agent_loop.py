@@ -550,6 +550,7 @@ class DurableAgentLoopService:
                             model_id=row["model_id"],
                             budget=row["context"]["budget"],
                             revision_feedback=revision_feedback,
+                            rebuild_of=row["context"],
                         )
                     except (AgentContextError, KeyError, TypeError):
                         raise AgentLoopError("agent_context_provenance_missing") from None
@@ -1025,6 +1026,7 @@ class DurableAgentLoopService:
                     model_id=persisted["model_id"],
                     budget=budget,
                     revision_feedback=revision_feedback,
+                    rebuild_of=persisted["context"],
                 )
             except (AgentContextError, KeyError, TypeError):
                 raise AgentLoopError("agent_context_provenance_missing") from None
