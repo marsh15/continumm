@@ -79,3 +79,25 @@ jobs:
             tests/integration/test_status_comment_wake_pg.py \
             tests/integration/test_delivery_recovery.py \
             tests/security/test_account_isolation.py
+
+  database:
+    # Every test file against its own PostgreSQL 17 fixture, including those the
+    # job above does not select. The script starts and deletes its own cluster.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '26.10.0'
+      - uses: astral-sh/setup-uv@v7
+      - name: Install locked dependencies
+        run: make bootstrap
+      - name: Install PostgreSQL 17 server binaries
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-17
+      - name: Run the full backend suite on PostgreSQL
+        env:
+          PG_BINDIR: /usr/lib/postgresql/17/bin
+        run: make test-db

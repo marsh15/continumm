@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -11,8 +12,12 @@ from uuid import UUID, uuid4
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from continuum_api.runtime.approvals import ApprovalError, ApprovalService
 from continuum_api.runtime.cancellation import _terminalize_locked_run
 from continuum_api.runtime.persistence import EventActor, Principal, RunStatus, RuntimeRepository
+from continuum_api.runtime.transitions import TransitionService
+
+logger = logging.getLogger(__name__)
 
 MAX_CLEANUP_BATCH = 100
 _ACTIVE = (
@@ -95,6 +100,56 @@ class RetentionService:
         self._deletion_adapter = deletion_adapter
 
     @classmethod
+    def expire_due_work(cls, engine: Engine, *, limit: int = MAX_CLEANUP_BATCH) -> int:
+        """End overdue runs and approvals without erasing any content.
+
+        Erasing run content and remote objects stays with ``drain_due``, which
+        an operator runs explicitly.
+        """
+        if not 1 <= limit <= MAX_CLEANUP_BATCH:
+            raise ValueError("retention_batch_limit_invalid")
+        try:
+            with engine.begin() as connection:
+                owners = cast(
+                    list[UUID],
+                    connection.execute(
+                        text("SELECT owner_id FROM runtime_private.expiry_due_owners(:limit)"),
+                        {"limit": limit},
+                    )
+                    .scalars()
+                    .all(),
+                )
+        except SQLAlchemyError:
+            raise RetentionError("retention_storage_unavailable") from None
+        expired = 0
+        for owner in owners:
+            principal = Principal(owner)
+            try:
+                expired += cls(engine, principal).expire_due(limit=limit, erase_content=False)
+                expired += ApprovalService(
+                    engine, principal, TransitionService(engine, principal), None
+                ).expire_due(limit=limit)
+            except (RetentionError, ApprovalError, SQLAlchemyError) as error:
+                # One owner's failure must not hold up everyone behind it.
+                logger.warning("retention_owner_expiry_failed error_type=%s", type(error).__name__)
+        return expired
+
+    @classmethod
+    def close_expired_deliveries(cls, engine: Engine, *, limit: int = MAX_CLEANUP_BATCH) -> int:
+        """Erase webhook bodies past their retention and close those never consumed."""
+        if not 1 <= limit <= MAX_CLEANUP_BATCH:
+            raise ValueError("retention_batch_limit_invalid")
+        try:
+            with engine.begin() as connection:
+                count: int = connection.execute(
+                    text("SELECT runtime_private.retention_scrub_webhook_bodies(:limit)"),
+                    {"limit": limit},
+                ).scalar_one()
+                return count
+        except SQLAlchemyError:
+            raise RetentionError("retention_storage_unavailable") from None
+
+    @classmethod
     def drain_due(
         cls,
         engine: Engine,
@@ -105,6 +160,8 @@ class RetentionService:
         """Drain at most one run and one remote reference per due owner."""
         if not 1 <= limit <= MAX_CLEANUP_BATCH:
             raise ValueError("retention_batch_limit_invalid")
+        expired_runs = cls.expire_due_work(engine, limit=limit)
+        webhook_bodies_scrubbed = cls.close_expired_deliveries(engine, limit=limit)
         try:
             with engine.begin() as connection:
                 owners = cast(
@@ -116,11 +173,6 @@ class RetentionService:
                     .scalars()
                     .all(),
                 )
-                webhook_bodies_scrubbed: int = connection.execute(
-                    text("SELECT runtime_private.retention_scrub_webhook_bodies(:limit)"),
-                    {"limit": limit},
-                ).scalar_one()
-            expired_runs = 0
             scrubbed_runs = 0
             deleted = unsupported = unknown = pending = 0
             for owner in owners:
@@ -286,8 +338,11 @@ class RetentionService:
         except SQLAlchemyError:
             raise RetentionError("retention_storage_unavailable") from None
 
-    def expire_due(self, *, limit: int = MAX_CLEANUP_BATCH) -> int:
-        """Revoke access and scrub at most ``limit`` expired runs."""
+    def expire_due(self, *, limit: int = MAX_CLEANUP_BATCH, erase_content: bool = True) -> int:
+        """Expire at most ``limit`` runs, erasing those whose content is also due.
+
+        With ``erase_content=False`` only overdue deadlines are handled.
+        """
         if not 1 <= limit <= MAX_CLEANUP_BATCH:
             raise ValueError("retention_batch_limit_invalid")
         expired = 0
@@ -301,7 +356,9 @@ class RetentionService:
                                 "SELECT run_id, status, "
                                 "content_expires_at<=clock_timestamp() AS content_due "
                                 "FROM runtime_private.runs "
-                                "WHERE owner_id=:owner AND (content_expires_at<=clock_timestamp() "
+                                "WHERE owner_id=:owner "
+                                "AND (:erase OR content_expires_at>clock_timestamp()) "
+                                "AND (content_expires_at<=clock_timestamp() "
                                 "OR (status IN ('queued','running','waiting_approval',"
                                 "'waiting_credentials','waiting_capacity','needs_attention') "
                                 "AND deadline_at<=clock_timestamp())) "
@@ -309,7 +366,7 @@ class RetentionService:
                                 "ORDER BY content_expires_at, run_id "
                                 "FOR UPDATE SKIP LOCKED LIMIT 1"
                             ),
-                            {"owner": self._principal.account_id},
+                            {"owner": self._principal.account_id, "erase": erase_content},
                         )
                         .mappings()
                         .one_or_none()
@@ -639,10 +696,10 @@ class RetentionService:
                 list[str],
                 connection.execute(
                     text(
-                        "SELECT response->>'id' FROM runtime_private.agent_turns "
+                        "SELECT response->>'response_id' FROM runtime_private.agent_turns "
                         "WHERE owner_id=:owner AND run_id=:run "
                         "AND dispatch_authorized_at IS NOT NULL "
-                        "AND response->>'id' IS NOT NULL"
+                        "AND response->>'response_id' IS NOT NULL"
                     ),
                     {"owner": owner, "run": run_id},
                 )

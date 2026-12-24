@@ -478,6 +478,41 @@ def test_diff_uses_only_readable_files_and_caps_json_escaped_control_text() -> N
     assert hidden.changed_paths == ()
 
 
+def test_diff_separates_files_and_marks_missing_final_newlines() -> None:
+    baseline = _python_snapshot(
+        ArchiveFile("src/one.py", b"x = 1\ny = 2"),
+        ArchiveFile("src/two.py", b"left\x0cright\nold\n"),
+    )
+    candidate = apply_text_edits(
+        baseline,
+        [
+            SourceTextEdit("src/one.py", "y = 2", "y = 3"),
+            SourceTextEdit("src/two.py", "old", "new"),
+        ],
+        expected_tree_sha256=baseline.tree_sha256,
+        authorized_write_paths={"src/one.py", "src/two.py"},
+    )
+    diff = diff_sources(baseline, candidate.source, readable_paths={"src/one.py", "src/two.py"})
+    assert diff.text == (
+        "diff --git a/src/one.py b/src/one.py\n"
+        "--- a/src/one.py\n"
+        "+++ b/src/one.py\n"
+        "@@ -1,2 +1,2 @@\n"
+        " x = 1\n"
+        "-y = 2\n"
+        "\\ No newline at end of file\n"
+        "+y = 3\n"
+        "\\ No newline at end of file\n"
+        "diff --git a/src/two.py b/src/two.py\n"
+        "--- a/src/two.py\n"
+        "+++ b/src/two.py\n"
+        "@@ -1,2 +1,2 @@\n"
+        " left\x0cright\n"
+        "-old\n"
+        "+new\n"
+    )
+
+
 def test_baseline_discovery_pins_node_directory_entrypoints_and_custom_harnesses() -> None:
     node = _snapshot(
         ArchiveFile("package.json", b'{"scripts":{"test":"node src"}}'),

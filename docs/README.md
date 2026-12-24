@@ -2,7 +2,7 @@
 
 ## Architecture
 
-- [Portfolio case study](case-study.md)
+- [Portfolio case study](case-study.md) · [Engineering walkthrough](engineering-walkthrough.md)
 - [Architecture decisions](adr/README.md) · [Domain glossary](../GLOSSARY.md)
 - [Runtime invariants](runtime-invariants.md) · [PostgreSQL persistence](runtime-persistence.md) · [Workflow composition](workflow-composition.md)
 - [Console and generated API contract](frontend.md) · [Repository onboarding](repository-onboarding.md) · [Run admission](run-admission.md)
@@ -31,4 +31,5 @@
 ## How it was built
 
 - [Product plan](process/plan.md) · [Implementation backlog](process/todo.md) · [Progress log](process/progress.md)
+- [Changes since v1.0.1](process/unreleased-changes.md) · [v1.0.1 notes](process/v1.0.1-release-notes.md) · [v1.0.0 notes](process/v1.0.0-release-notes.md)
 - [Hosted completion guide](process/completion-guide.md) · [Original design notes](process/IMPLEMENTATION_PLAN.md)

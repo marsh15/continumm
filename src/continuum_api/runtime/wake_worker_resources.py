@@ -142,6 +142,7 @@ async def build_wake_worker_resources(settings: Any) -> WakeWorkerResources:
     )
     from continuum_api.runtime.persistence import Principal
     from continuum_api.runtime.provider_credentials import CredentialService
+    from continuum_api.runtime.retention import RetentionService
     from continuum_api.runtime.scheduler import RuntimeRecoveryService
     from continuum_api.runtime.transitions import TransitionService
     from continuum_api.runtime.workflow_resources import (
@@ -347,8 +348,18 @@ async def build_wake_worker_resources(settings: Any) -> WakeWorkerResources:
             finally:
                 await resources.aclose()
 
+        async def expire_overdue() -> None:
+            await asyncio.to_thread(RetentionService.expire_due_work, runtime_engine, limit=20)
+            await asyncio.to_thread(
+                RetentionService.close_expired_deliveries, runtime_engine, limit=20
+            )
+
         worker = BoundedWakeWorker(
-            wake_store, process_inbox, run_workflow, publish_status=publish_status
+            wake_store,
+            process_inbox,
+            run_workflow,
+            publish_status=publish_status,
+            expire_overdue=expire_overdue,
         )
         return WakeWorkerResources(worker, wake_engine, runtime_engine, storage)
     except Exception:

@@ -9,7 +9,8 @@ candidate before the system writes a branch or opens a PR.
 Continumm is the product name. The Python package is `continuum-api`, and
 configuration uses the `CONTINUUM_` prefix.
 
-[Case study](docs/case-study.md) · [Controlled demo](docs/demonstration.md) ·
+[Case study](docs/case-study.md) · [Engineering walkthrough](docs/engineering-walkthrough.md) ·
+[Controlled demo](docs/demonstration.md) ·
 [Documentation](docs/README.md)
 
 ## Console
@@ -32,9 +33,10 @@ configuration uses the `CONTINUUM_` prefix.
 
 The local evidence includes [20 property-tested runtime invariants](docs/runtime-invariants.md),
 [a five-case recovery and publication demonstration](docs/evidence/local-foundation-20261121.md),
-and [measured PostgreSQL queue benchmarks](docs/benchmarks.md). The current
-portfolio checkout passed 959 Python tests, 48 console unit tests, 33 Edge tests,
-and 14 Chromium tests. [Verification record](docs/evidence/portfolio-verification-20261202.md)
+and [measured PostgreSQL queue benchmarks](docs/benchmarks.md). The v1.0.1 release
+passed 959 Python tests, 48 console unit tests, 33 Edge tests, and 14 Chromium
+tests. [Verification record](docs/evidence/portfolio-verification-20261202.md) ·
+[Changes since v1.0.1](docs/process/unreleased-changes.md)
 
 ## Scope and limits
 
@@ -73,7 +75,9 @@ The status page and liveness endpoint run with the default development settings.
 For database-backed features, copy [`.env.example`](.env.example) to `.env` and
 configure a disposable PostgreSQL 17 database. Use a separate migration identity
 for `make migrate-up` and the restricted `continuum_runtime` login for API
-requests. GitHub sign-in and workflow execution require additional configuration.
+requests. The API and worker read `.env` themselves. Migrations, the operator
+CLI, and the wake receiver read only the process environment, so export the file
+in that shell first with `set -a; . ./.env; set +a`. GitHub sign-in and workflow execution require additional configuration.
 See [runtime persistence](docs/runtime-persistence.md),
 [GitHub authorization](docs/github-authorization.md), and [worker setup](docs/activity-runner.md).
 
@@ -136,8 +140,8 @@ validates candidates before owner-approved GitHub publication.](docs/architectur
 | `make build` | Builds the distributions, console, and `continuum-api:local` Docker image |
 
 Install the test browser with `npm --prefix frontend exec -- playwright install chromium`.
-The [CI workflow](.github/workflows/local-quality.yml) also provisions disposable
-PostgreSQL 17 databases for the local demo and selected integration checks.
+The [CI workflow](.github/workflows/local-quality.yml) runs `make check`, the demo,
+the builds, and the console tests in one job, and `make test-db` in another.
 
 Use the [controlled demo](docs/demonstration.md) to exercise revision, approval,
 simulated GitHub publication, response-loss reconciliation, and worker crash

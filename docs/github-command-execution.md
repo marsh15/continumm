@@ -10,4 +10,4 @@ Public status comments use a separate, narrow effect ledger because they may be 
 
 Status comments contain a concise state, a console link, and the current approval ID, manifest digest, and expiry when approval is pending. They never include issue text, task details, patches, logs, or other run-private content. The GitHub adapter rechecks user write access and installation access, requests only the `issues:write` installation permission for comment operations, and has no repository-content or pull-request write path.
 
-The command processor remains an injectable trusted service. This task does not drain the public webhook inbox or enable the public admission feature flag. Integration and adapter tests use local PostgreSQL fixtures and mock GitHub transports; they make no live provider requests.
+The command processor is an injectable trusted service. The opt-in [bounded wake worker](bounded-wake-worker.md) calls it for each webhook delivery; public admission keeps its own flag. Integration and adapter tests use local PostgreSQL fixtures and mock GitHub transports; they make no live provider requests.

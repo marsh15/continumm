@@ -341,6 +341,9 @@ class PersistedCandidateValidationInputResolver:
             candidate = await asyncio.to_thread(
                 _candidate_from_archives, baseline, candidate_verified
             )
+            if not candidate.changed_paths:
+                # Every edit was undone, so there is nothing to validate or publish.
+                raise ValidationActivityError("candidate_unchanged")
             context = await asyncio.to_thread(
                 _call_policy_context,
                 self._resolve_policy_context,
@@ -445,6 +448,9 @@ class PersistedCandidateValidationInputResolver:
             ).scalar_one_or_none()
             if run is None or pin is None:
                 raise ValidationActivityError("candidate_validation_inputs_unpinned")
+            if latest is None or latest == pin["baseline_artifact_id"]:
+                # The agent finished this revision without changing the source.
+                raise ValidationActivityError("candidate_unchanged")
             artifacts = (
                 connection.execute(
                     text(
@@ -480,8 +486,6 @@ class PersistedCandidateValidationInputResolver:
             or run["revision"] != run["step_revision"]
             or pin["revision"] > run["revision"]
             or root != pin["baseline_artifact_id"]
-            or latest is None
-            or latest == pin["baseline_artifact_id"]
             or baseline is None
             or candidate is None
             or baseline["status"] != "committed"

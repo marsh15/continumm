@@ -637,6 +637,11 @@ function isRunEventData(value: unknown): value is RunEvent["data"] {
   const counters = new Set(["failure_count", "generation", "cancelled_jobs", "invalidated_attempts"]);
   const dates = new Set(["retry_at", "capacity_resume_at"]);
   for (const [key, field] of Object.entries(value)) {
+    // Explanatory only: a code this console does not know must not hide the timeline.
+    if (key === "reason_code") {
+      if (field !== null && typeof field !== "string") return false;
+      continue;
+    }
     if (!eventDataKeys.includes(key as (typeof eventDataKeys)[number])) return false;
     if (field === null) continue;
     if (key === "retry_scheduled") {

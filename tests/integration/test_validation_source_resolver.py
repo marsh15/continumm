@@ -279,3 +279,46 @@ def test_persisted_resolver_feeds_candidate_validation_and_survives_rework(
         assert rework.source.eligibility.to_cache_payload() == eligibility.to_cache_payload()
     finally:
         _close_scenario(scenario)
+
+
+def test_unchanged_candidate_is_reported_as_such(t22_database: T22Database, tmp_path: Path) -> None:
+    scenario = create_approval_scenario(
+        t22_database, tmp_path, prepare_only=True, baseline_files=_BASELINE
+    )
+    try:
+        checkpoints = _checkpoint_service(
+            t22_database.runtime_engine,
+            scenario.principal,
+            ArtifactPersistence(t22_database.runtime_engine),
+            scenario.storage,
+        )
+        asyncio.run(
+            ValidationSourcePinService(
+                t22_database.runtime_engine, scenario.principal, checkpoints
+            ).pin(
+                scenario.validation_lease,
+                _eligibility(scenario.baseline_verified),
+                scenario.baseline_artifact_id,
+            )
+        )
+        resolver = PersistedCandidateValidationInputResolver(
+            t22_database.runtime_engine, scenario.principal, checkpoints, _policy_context
+        )
+        with t22_database.admin_engine.begin() as connection:
+            connection.execute(text("SET LOCAL session_replication_role = replica"))
+            connection.execute(
+                text(
+                    "UPDATE runtime_private.accepted_results SET artifact_id=NULL "
+                    "WHERE owner_id=:owner AND run_id=:run AND artifact_id=:candidate"
+                ),
+                {
+                    "owner": scenario.run.owner_id,
+                    "run": scenario.run.run_id,
+                    "candidate": scenario.candidate_artifact_id,
+                },
+            )
+
+        with pytest.raises(ValidationActivityError, match="candidate_unchanged"):
+            asyncio.run(resolver(scenario.validation_lease))
+    finally:
+        _close_scenario(scenario)

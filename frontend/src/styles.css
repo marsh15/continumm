@@ -147,6 +147,11 @@
   box-sizing: border-box;
 }
 
+/* Component display rules must not reveal elements marked hidden. */
+[hidden] {
+  display: none !important;
+}
+
 html {
   min-width: 320px;
   min-height: 100%;

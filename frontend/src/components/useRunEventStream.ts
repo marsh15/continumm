@@ -10,7 +10,7 @@ import {
 } from "../api/client";
 import { classifySequence, mergeBySequence } from "../api/sequence";
 
-export type StreamConnection = "connecting" | "connected" | "reconnecting" | "syncing" | "disconnected";
+export type StreamConnection = "connecting" | "connected" | "reconnecting" | "syncing" | "disconnected" | "ended";
 
 export type RunEventStream = {
   connection: StreamConnection;
@@ -24,7 +24,23 @@ export const runEventPagesQueryKey = (runId: string) => ["runs", runId, "events"
 
 const MAX_RECONNECT_ERRORS = 3;
 const MAX_LIVE_EVENTS = 500;
-const RETRY_BUDGET_RESET_MS = 30_000;
+// The service ends every stream after a minute, so one that lasted this long ended normally.
+const STABLE_STREAM_MS = 30_000;
+const terminalStatuses = new Set<RunSnapshot["status"]>(["succeeded", "failed", "cancelled", "expired"]);
+
+/**
+ * Refresh the snapshot before the pages. The stream resumes after the snapshot's watermark, so
+ * pages read earlier could miss an event that is never sent again.
+ */
+async function settleInOrder(
+  queryKeys: ReadonlyArray<readonly unknown[]>,
+  refresh: (queryKey: readonly unknown[]) => Promise<void>,
+): Promise<PromiseSettledResult<void>[]> {
+  const outcomes: PromiseSettledResult<void>[] = [];
+  for (const queryKey of queryKeys) outcomes.push(...await Promise.allSettled([refresh(queryKey)]));
+  return outcomes;
+}
+
 function hasLoadedEventPage(value: unknown): boolean {
   return (
     typeof value === "object" &&
@@ -64,6 +80,8 @@ export function useRunEventStream(
   const lastSequence = useRef(initialWatermark);
   const syncing = useRef(false);
   const networkRetryAttempt = useRef(0);
+  const renewing = useRef(false);
+  const ended = useRef(false);
 
   useEffect(() => {
     if (!enabled || initialized) return;
@@ -79,16 +97,8 @@ export function useRunEventStream(
     setConnection("syncing");
     setNotice("Checking the current run status and event history before reconnecting.");
     try {
-      const outcomes = await Promise.allSettled([
-        queryClient.refetchQueries(
-          { queryKey: snapshotKey, exact: true },
-          { throwOnError: true },
-        ),
-        queryClient.resetQueries(
-          { queryKey: eventPagesKey, exact: true },
-          { throwOnError: true },
-        ),
-      ]);
+      const outcomes = await settleInOrder([snapshotKey, eventPagesKey], (queryKey) =>
+        queryClient.refetchQueries({ queryKey, exact: true }, { throwOnError: true }));
       const snapshotState = queryClient.getQueryState<RunSnapshot>(snapshotKey);
       const eventsState = queryClient.getQueryState(eventPagesKey);
       const latestSnapshot = queryClient.getQueryData<RunSnapshot>(snapshotKey);
@@ -116,24 +126,23 @@ export function useRunEventStream(
     }
   }, [eventPagesKey, queryClient, snapshotKey]);
 
-  const refreshAfterClosedStream = useCallback(async (message: string) => {
+  // Loaded data survives a failed refresh, unless the service said access itself changed.
+  const refreshAfterClosedStream = useCallback(async (message: string, discardLoaded = false) => {
     if (syncing.current) return;
     syncing.current = true;
     setPaused(true);
     setConnection("syncing");
-    setLiveEvents([]);
+    if (discardLoaded) setLiveEvents([]);
     setNotice(message);
     try {
-      const outcomes = await Promise.allSettled([
-        queryClient.resetQueries(
-          { queryKey: snapshotKey, exact: true },
-          { throwOnError: true },
-        ),
-        queryClient.resetQueries(
-          { queryKey: eventPagesKey, exact: true },
-          { throwOnError: true },
-        ),
-      ]);
+      const queryKeys = [snapshotKey, eventPagesKey];
+      // Discarding the snapshot disables the pages query, so both must be reset at once.
+      // Order does not matter here: streaming resumes only after another ordered refresh.
+      const outcomes = discardLoaded
+        ? await Promise.allSettled(queryKeys.map((queryKey) =>
+          queryClient.resetQueries({ queryKey, exact: true }, { throwOnError: true })))
+        : await settleInOrder(queryKeys, (queryKey) =>
+          queryClient.refetchQueries({ queryKey, exact: true }, { throwOnError: true }));
       const snapshotState = queryClient.getQueryState<RunSnapshot>(snapshotKey);
       const eventsState = queryClient.getQueryState(eventPagesKey);
       if (
@@ -143,6 +152,7 @@ export function useRunEventStream(
       ) {
         setNotice("Current run access could not be confirmed. Review the API response before reconnecting.");
       } else {
+        setLiveEvents([]);
         setNotice("The run status and event history were refreshed. Reconnect to resume live updates.");
       }
     } finally {
@@ -153,6 +163,10 @@ export function useRunEventStream(
   useEffect(() => {
     if (!enabled || paused || !initialized) {
       setConnection(paused ? "disconnected" : "syncing");
+      return;
+    }
+    if (ended.current) {
+      setConnection("ended");
       return;
     }
 
@@ -180,7 +194,9 @@ export function useRunEventStream(
       source.close();
     };
 
-    setConnection("connecting");
+    // A routine renewal keeps the current status until the new stream opens or fails.
+    if (renewing.current) renewing.current = false;
+    else setConnection("connecting");
     setNotice(null);
     source.onopen = () => {
       if (stopped) return;
@@ -229,7 +245,7 @@ export function useRunEventStream(
       close();
       setConnection("disconnected");
       if (streamError?.code === "authentication_required") {
-        void refreshAfterClosedStream("Session access changed. Checking access to this run again.");
+        void refreshAfterClosedStream("Session access changed. Checking access to this run again.", true);
       } else {
         setPaused(true);
         setNotice(
@@ -246,10 +262,27 @@ export function useRunEventStream(
         void refreshAfterClosedStream("The live event stream closed. Checking the current run before stopping.");
         return;
       }
-      if (openedAt !== null && Date.now() - openedAt >= RETRY_BUDGET_RESET_MS) {
-        networkRetryAttempt.current = 0;
+      const snapshot = queryClient.getQueryData<RunSnapshot>(snapshotKey);
+      if (
+        snapshot && terminalStatuses.has(snapshot.status) &&
+        BigInt(lastSequence.current) >= BigInt(snapshot.event_watermark)
+      ) {
+        close();
+        ended.current = true;
+        setConnection("ended");
+        setNotice(null);
+        return;
       }
+      const livedNormally = openedAt !== null && Date.now() - openedAt >= STABLE_STREAM_MS;
       openedAt = null;
+      if (livedNormally) {
+        close();
+        networkRetryAttempt.current = 0;
+        renewing.current = true;
+        setResumeAfter(lastSequence.current);
+        setSourceGeneration((generation) => generation + 1);
+        return;
+      }
       const attempt = networkRetryAttempt.current + 1;
       if (attempt >= MAX_RECONNECT_ERRORS) {
         close();

@@ -6,9 +6,19 @@ import { ErrorDisplay } from "./ErrorDisplay";
 
 export const sessionKey = ["session"] as const;
 
+/** React Query keeps the previous account when a refetch fails, so a 401 has to be data. */
+export async function fetchSession(signal: AbortSignal): Promise<SessionInfo | null> {
+  try {
+    return await getSession(signal);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return null;
+    throw error;
+  }
+}
+
 export function AccountPage() {
   const queryClient = useQueryClient();
-  const session = useQuery({ queryKey: sessionKey, queryFn: ({ signal }) => getSession(signal), retry: false, staleTime: 60_000 });
+  const session = useQuery({ queryKey: sessionKey, queryFn: ({ signal }) => fetchSession(signal), retry: false, staleTime: 60_000 });
   const [confirming, setConfirming] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);

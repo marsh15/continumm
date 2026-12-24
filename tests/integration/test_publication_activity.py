@@ -29,7 +29,10 @@ from continuum_api.runtime.external_ledger import ExternalOperationService
 from continuum_api.runtime.github_pr_publication import GitHubPullRequestService
 from continuum_api.runtime.github_publication import GitHubBranchPublicationService
 from continuum_api.runtime.persistence import RunStatus, RuntimeRepository
-from continuum_api.runtime.publication_activity import ApprovedPublicationActivityHandler
+from continuum_api.runtime.publication_activity import (
+    ApprovedPublicationActivityHandler,
+    PublicationReadUnavailable,
+)
 
 
 def _publication_runner(scenario: Any, *, lose_create_response: bool = False):
@@ -198,6 +201,95 @@ def test_unknown_pull_request_moves_to_attention_without_repeated_creation(
         assert operations["github:pull-request"] == "unknown"
     finally:
         _close_scenario(scenario)
+
+
+def test_failed_read_before_dispatch_is_retried_and_then_publishes(
+    t22_database: T22Database, tmp_path: Path
+) -> None:
+    scenario = create_frozen_approval(t22_database, tmp_path)
+    try:
+        _decide(scenario)
+        runner, branch_remote, pr_remote = _publication_runner(scenario)
+        branch_remote.fail_current_calls = {1}
+
+        with pytest.raises(PublicationReadUnavailable):
+            asyncio.run(runner.run_admitted(scenario.run.run_id, max_jobs=10, max_seconds=60))
+        assert _run_status(scenario) == RunStatus.RUNNING.value
+        assert branch_remote.mutations == []
+
+        _make_publication_due(scenario)
+        pr_remote.incomplete_list_error = "github_pr_unavailable"
+        with pytest.raises(PublicationReadUnavailable):
+            asyncio.run(runner.run_admitted(scenario.run.run_id, max_jobs=10, max_seconds=60))
+        assert _run_status(scenario) == RunStatus.RUNNING.value
+        assert pr_remote.create_calls == 0
+
+        _make_publication_due(scenario)
+        pr_remote.incomplete_list_error = None
+        asyncio.run(runner.run_admitted(scenario.run.run_id, max_jobs=10, max_seconds=60))
+
+        assert _run_status(scenario) == RunStatus.SUCCEEDED.value
+        assert branch_remote.create_ref_calls == 1
+        assert pr_remote.create_calls == 1
+    finally:
+        _close_scenario(scenario)
+
+
+@pytest.mark.parametrize("code", ["github_api_unavailable", "github_authorization_timeout"])
+def test_failed_reads_after_the_branch_is_confirmed_do_not_strand_the_run(
+    t22_database: T22Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
+    scenario = create_frozen_approval(t22_database, tmp_path)
+    try:
+        _decide(scenario)
+        runner, branch_remote, pr_remote = _publication_runner(scenario)
+        list_pull_requests = pr_remote.list_pull_requests
+
+        async def list_then_lose_access(*args: Any, **kwargs: Any) -> Any:
+            rows = await list_pull_requests(*args, **kwargs)
+            scenario.facts_provider.failure_code = code
+            return rows
+
+        def run() -> None:
+            asyncio.run(runner.run_admitted(scenario.run.run_id, max_jobs=10, max_seconds=60))
+
+        # The rights read fails between the listing and the PR dispatch grant.
+        monkeypatch.setattr(pr_remote, "list_pull_requests", list_then_lose_access)
+        with pytest.raises(PublicationReadUnavailable):
+            run()
+        monkeypatch.setattr(pr_remote, "list_pull_requests", list_pull_requests)
+        scenario.facts_provider.failure_code = None
+        operations = _publication_state(scenario)[3]
+        assert operations == {
+            "github:managed-branch": "confirmed",
+            "github:pull-request": "prepared",
+        }
+
+        # The next attempt cannot re-read the branch it already confirmed.
+        _make_publication_due(scenario)
+        branch_remote.fail_ref_reads = 1
+        with pytest.raises(PublicationReadUnavailable):
+            run()
+        assert _run_status(scenario) == RunStatus.RUNNING.value
+
+        _make_publication_due(scenario)
+        run()
+        assert _run_status(scenario) == RunStatus.SUCCEEDED.value
+        assert branch_remote.create_ref_calls == 1
+        assert pr_remote.create_calls == 1
+    finally:
+        _close_scenario(scenario)
+
+
+def _make_publication_due(scenario: Any) -> None:
+    with scenario.store.admin_engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE runtime_private.jobs SET available_at=clock_timestamp() "
+                "WHERE run_id=:run AND status='queued'"
+            ),
+            {"run": scenario.run.run_id},
+        )
 
 
 def _part_number(key: str) -> int:

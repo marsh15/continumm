@@ -210,6 +210,10 @@ def test_admission_queue_replay_continuation_and_rls(monkeypatch: pytest.MonkeyP
                 connection.execute(text("SELECT count(*) FROM runtime_private.runs")).scalar_one()
                 == 10
             )
+            # Fetching the source changes nothing remote, so a failed fetch may be repeated.
+            assert connection.execute(
+                text("SELECT DISTINCT replay_policy FROM runtime_private.jobs")
+            ).scalars().all() == ["replay_safe"]
             assert (
                 connection.execute(
                     text(

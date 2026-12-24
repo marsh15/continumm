@@ -78,7 +78,8 @@ async function installReviewRoutes(page: Page, options: {
   runStatus?: string;
   decision?: (request: Request, state: { revision: number; changes: number }) => Promise<{ status: number; body: unknown }>;
 } = {}) {
-  const state = { revision: options.initialRevision ?? 0, changes: 0 };
+  // Like the service, a decided run leaves waiting_approval and its review answers 409.
+  const state = { revision: options.initialRevision ?? 0, changes: 0, decided: false };
   const decisions: Array<{ body: Record<string, unknown>; key: string | undefined; csrf: string | undefined }> = [];
   await page.context().addCookies([{ name: "csrf_token", value: "browser-test-csrf", domain: "127.0.0.1", path: "/", httpOnly: false, secure: false, sameSite: "Lax" }]);
   await page.route("**/api/v1/runs/*/review", async (route) => {
@@ -86,22 +87,27 @@ async function installReviewRoutes(page: Page, options: {
       await route.fulfill({ status: options.reviewError, contentType: "application/json", body: JSON.stringify({ code: "review_unavailable", message: "Review is unavailable.", retryable: false, request_id: "fixture" }) });
       return;
     }
+    if (state.decided) {
+      await route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ code: "approval_stale", message: "This review is no longer current.", retryable: false, request_id: "fixture" }) });
+      return;
+    }
     const payload = review(state.revision, state.changes);
     if (options.expired) payload.approval = { ...payload.approval, expires_at: "2020-01-01T00:00:00Z", status: "expired" };
     if (options.hostileContent) {
-      payload.diff.text = "<script>window.pwned = true</script>";
+      payload.diff.text = "diff --git a/src/one.ts b/src/one.ts\n--- a/src/one.ts\n+++ b/src/one.ts\n@@ -0,0 +1 @@\n+<script>window.pwned = true</script>\n";
       payload.manifest.branch = "<img src=x onerror=alert(1)>";
     }
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
   });
   await page.route(`**/api/v1/runs/${runId}`, async (route) => {
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(snapshot(state.revision, options.runStatus)) });
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(snapshot(state.revision, state.decided ? "running" : options.runStatus)) });
   });
   await page.route("**/api/v1/approvals/*/decision", async (route) => {
     const request = route.request();
     const body = request.postDataJSON() as Record<string, unknown>;
     decisions.push({ body, key: request.headers()["idempotency-key"], csrf: request.headers()["x-csrf-token"] });
     const response = options.decision ? await options.decision(request, state) : { status: 202, body: { approval_id: `approval-${state.revision}`, run_id: runId, revision: state.revision + (body.decision === "changes" ? 1 : 0), status: body.decision === "reject" ? "rejected" : body.decision === "changes" ? "changes" : "approved", manifest_sha256: digest } };
+    if (response.status === 202) state.decided = true;
     if (response.status === 202 && body.decision === "changes") {
       state.changes += 1;
       state.revision += 1;
@@ -112,7 +118,7 @@ async function installReviewRoutes(page: Page, options: {
 }
 
 test("approve, reject, and request changes use the exact manifest and CSRF boundary", async ({ page }) => {
-  const { decisions } = await installReviewRoutes(page);
+  const { decisions, state } = await installReviewRoutes(page);
   await page.goto(`/runs/${runId}/review`);
   await expect(page.getByRole("heading", { name: "Review the proposed changes" })).toBeVisible();
   await page.screenshot({ path: "/tmp/continuum-review-desktop.png", fullPage: true });
@@ -121,12 +127,19 @@ test("approve, reject, and request changes use the exact manifest and CSRF bound
   await expect(page.getByRole("status").filter({ hasText: "Decision recorded" })).toBeVisible();
   expect(decisions[0]).toMatchObject({ body: { decision: "approve", manifest_sha256: digest }, csrf: "browser-test-csrf" });
   expect(decisions[0].key).toBeTruthy();
+  await expect(page.getByRole("link", { name: "View the run" })).toHaveAttribute("href", `/runs/${runId}`);
 
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "This review is closed" })).toBeVisible();
+
+  // Each further decision needs a new candidate waiting for approval.
+  state.decided = false;
   await page.reload();
   await page.getByRole("button", { name: "Reject candidate" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Decision recorded" })).toBeVisible();
   expect(decisions[1]?.body.decision).toBe("reject");
 
+  state.decided = false;
   await page.reload();
   await page.getByLabel(/Feedback for the next revision/).fill("Update the error copy in src/one.ts.");
   await page.getByRole("button", { name: "Request changes" }).click();
@@ -140,9 +153,15 @@ test("permits two revision rounds and disables a third request", async ({ page }
   const feedback = page.getByLabel(/Feedback for the next revision/);
   await feedback.fill("First correction.");
   await page.getByRole("button", { name: "Request changes" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Decision recorded" })).toBeVisible();
+  state.decided = false;
+  await page.reload();
   await expect(page.getByText("Candidate review · Revision 1 of 2")).toBeVisible();
   await feedback.fill("Second correction.");
   await page.getByRole("button", { name: "Request changes" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Decision recorded" })).toBeVisible();
+  state.decided = false;
+  await page.reload();
   await expect(page.getByText("Candidate review · Revision 2 of 2")).toBeVisible();
   await expect(page.getByText("The two revision rounds have been used.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Request changes" })).toBeDisabled();

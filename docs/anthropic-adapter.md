@@ -46,8 +46,10 @@ same-run credential repair flow exists. Other uncertain provider outcomes
 retain the reservation and do not trigger automatic inference retries.
 
 The synthetic protocol tests do not establish live-provider behavior or an
-end-to-end real task. `make eval-live PROVIDER=anthropic` currently fails
-closed with `live_evaluation_harness_unavailable`; no provider request is sent.
+end-to-end real task. `make eval-live PROVIDER=anthropic` drives an admitted run through the real
+provider, but refuses to dispatch until the account, run IDs, spend flags, and
+hidden suites are all supplied. See [evaluation](evaluation.md). No paid run has
+been recorded, and it must not run as part of CI.
 
 ## SDK/API references
 

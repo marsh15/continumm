@@ -122,9 +122,27 @@ class ExternalAttentionService:
             cleanups = (
                 connection.execute(
                     text(
+                        # The intent rows are immutable, so whether one is still open
+                        # is read from the sandbox and publication ledgers.
                         "SELECT cleanup_id, cleanup_kind, created_at FROM "
-                        "runtime_private.cleanup_intents WHERE owner_id=:owner AND run_id=:run "
-                        "AND status='pending' ORDER BY created_at, cleanup_id LIMIT 101"
+                        "runtime_private.cleanup_intents AS intent "
+                        "WHERE owner_id=:owner AND run_id=:run AND status='pending' "
+                        "AND ((cleanup_kind='stop_execution' AND EXISTS ("
+                        "SELECT 1 FROM runtime_private.sandbox_allocations AS allocation "
+                        "WHERE allocation.owner_id=intent.owner_id "
+                        "AND allocation.run_id=intent.run_id AND allocation.status "
+                        "NOT IN ('stopped','destroyed','not_applied','released'))) "
+                        "OR (cleanup_kind='observe_effects' AND (EXISTS ("
+                        "SELECT 1 FROM runtime_private.external_operations AS operation "
+                        "WHERE operation.owner_id=intent.owner_id "
+                        "AND operation.run_id=intent.run_id "
+                        "AND operation.status IN ('dispatching','unknown')) OR EXISTS ("
+                        "SELECT 1 FROM runtime_private.dispatch_intents AS dispatch "
+                        "WHERE dispatch.owner_id=intent.owner_id "
+                        "AND dispatch.run_id=intent.run_id AND (dispatch.observation IS NULL "
+                        "OR coalesce(dispatch.observation->>'state', '') NOT IN "
+                        "('completed','failed','confirmed')))))) "
+                        "ORDER BY created_at, cleanup_id LIMIT 101"
                     ),
                     {"owner": owner_id, "run": run_id},
                 )

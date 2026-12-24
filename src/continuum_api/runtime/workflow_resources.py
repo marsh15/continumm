@@ -265,6 +265,7 @@ async def build_workflow_resources(
             evaluation=evaluation,
             hidden_checks=hidden_checks if hidden_check_selector is not None else None,
             hidden_check_selector=hidden_check_selector,
+            ensure_sandbox_slot=allocations.ensure_slot_available,
         )
         return WorkflowResources(
             runner, storage, engine, model_adapter, hidden_checks=hidden_checks

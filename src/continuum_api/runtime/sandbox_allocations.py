@@ -77,6 +77,15 @@ class AllocationReservation:
     lease_owner: str
 
 
+@dataclass(frozen=True, slots=True)
+class ActiveSandboxSlot:
+    """Holder of the single shared slot; it may belong to another owner."""
+
+    allocation_id: UUID
+    owner_id: UUID
+    orphaned: bool
+
+
 CreatorIdentity = ExecutionLease | AllocationReservation
 
 
@@ -649,6 +658,19 @@ class SandboxAllocationStore:
                 .all()
             )
             return tuple(self._from_row(dict(row), is_new=False) for row in rows)
+
+    def active_slot(self, principal: Principal) -> ActiveSandboxSlot | None:
+        """Report who holds the shared slot and whether any live lease backs it."""
+        with self._connection(principal) as connection:
+            row = connection.execute(
+                text(
+                    "SELECT allocation_id, owner_id, orphaned "
+                    "FROM runtime_private.sandbox_active_slot()"
+                )
+            ).one_or_none()
+        if row is None:
+            return None
+        return ActiveSandboxSlot(row.allocation_id, row.owner_id, row.orphaned)
 
     def authorize_stop(
         self, principal: Principal, allocation_id: UUID, expected_session_id: str

@@ -1,10 +1,10 @@
 # Publication approvals
 
 T27 freezes one exact, validated source candidate before the owner can approve
-publication. T27 introduced the internal approval service. T28 now adds the
-[review API and interface](review-interface.md), and T29 supplies configurable
-[GitHub authentication](github-authorization.md). The GitHub mutation adapter
-remains a later task.
+publication. The [review API and interface](review-interface.md) exposes the
+decision, [GitHub authentication](github-authorization.md) supplies the actor,
+and the [branch](github-branch-publication.md) and [PR](github-pr-publication.md)
+adapters perform the approved writes.
 
 ## Evidence and manifest creation
 
@@ -62,23 +62,27 @@ An approval atomically queues one `publish_approved` job using
 `ATTENTION_ON_UNKNOWN` replay policy and moves the run to `running`. Rejection
 terminalizes the run through the existing T11 path and erases run-scoped
 credentials. A changes decision requires owner feedback and enters T28's bounded rework flow.
-T27 does not send GitHub writes. The later worker must request a fresh
+The approval service sends no GitHub writes. The publication worker requests a fresh
 operation-specific grant for `write_git_objects`, `update_managed_branch`, or
 `create_pull_request`; the grant binds the approval digest, current revision,
 run lease generation, and attempt. Each authorization is recorded as an
 immutable run event. An expired or cancelled run cannot receive a grant.
 [T31 branch publication](github-branch-publication.md) now consumes this boundary
 for exact Git objects and managed refs. [T32](github-pr-publication.md) consumes
-the PR-specific grant for creation and read-only reconciliation. Worker
-orchestration remains later work.
+the PR-specific grant for creation and read-only reconciliation. The
+[activity runner](activity-runner.md) executes both.
+
+If GitHub cannot be read while a grant is being checked, nothing has been sent,
+so the grant is refused as `repository_authorization_pending` and the activity
+retries. A confirmed loss of access or a moved base still stops publication.
 
 `ApprovalService.expire_due(limit=...)` expires pending and approved approvals
 in bounded owner-scoped batches. It locks run then approval, records expiry,
-terminalizes an unfinished run as expired, and erases run-scoped credentials.
+terminalizes an unfinished run as expired, and erases run-scoped credentials. The
+approved record of a run that already finished is left as decided.
 Calls that encounter expiry during decision processing commit expiry first and
-return an expiry error after the transaction. The scheduler must invoke this
-service for owners with due approvals; T27 does not add a global scheduler
-drain.
+return an expiry error after the transaction. The [bounded wake worker](bounded-wake-worker.md)
+and the [retention drain](retention.md) call it for owners with due approvals.
 
 ## Repository authorization boundary
 

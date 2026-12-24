@@ -17,6 +17,7 @@ from continuum_api.runtime.external_ledger import (
     ExternalOperationReceipt,
     ExternalOperationService,
 )
+from continuum_api.runtime.github_publication import RETRYABLE_READ_CODES
 from continuum_api.runtime.leases import ExecutionLease, LeaseLost
 from continuum_api.runtime.persistence import EventActor
 
@@ -332,9 +333,16 @@ class GitHubPullRequestService:
                 operation="create_pull_request",
                 lease=lease,
             )
+        except ApprovalError as error:
+            # A rights read that failed here came before any dispatch grant.
+            retryable = error.code in RETRYABLE_READ_CODES
+            return self._result(snapshot, "unavailable" if retryable else "not_dispatched")
+        except LeaseLost:
+            return self._result(snapshot, "not_dispatched")
+        try:
             dispatch = self._ledger.authorize_dispatch(lease, OPERATION_KEY)
-        except (ApprovalError, ExternalOperationError, LeaseLost) as error:
-            return self._result(snapshot, "not_dispatched", error=_error_code(error))
+        except (ExternalOperationError, LeaseLost):
+            return self._result(snapshot, "not_dispatched")
         if not dispatch.dispatch_allowed:
             return self._result(snapshot, "not_dispatched")
 
@@ -528,7 +536,6 @@ class GitHubPullRequestService:
         snapshot: Any,
         status: str,
         *,
-        error: str | None = None,
         reference: tuple[int, int, str] | None = None,
     ) -> GitHubPullRequestReceipt:
         return GitHubPullRequestReceipt(

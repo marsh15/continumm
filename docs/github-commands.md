@@ -1,9 +1,16 @@
 # GitHub command intake
 
-T37 implements a trusted, owner-scoped intake service. It does not expose a public
-endpoint, drain the webhook inbox, create runs, execute decisions, or post comments.
-T38 will connect accepted commands to shared handlers; delivery recovery is T39.
-Public admission remains disabled by default and T34 remains deferred.
+This page covers the trusted, owner-scoped intake service. Intake only records a
+verified command. The [bounded wake worker](bounded-wake-worker.md) drains the
+webhook inbox into it, [command execution](github-command-execution.md) applies
+accepted commands, and [delivery recovery](github-delivery-recovery.md) asks
+GitHub to resend failed webhooks. The wake worker and public admission are both
+disabled by default.
+
+Known limits: `status` records its result in the command ledger and does not post
+a reply; run progress reaches the issue through [status comments](status-comment-drain.md).
+A command from a GitHub user who has never signed in to the console is dropped
+without a reply.
 
 Only verified `issue_comment` creation events on ordinary issues may enter this
 boundary. The caller must obtain the event from the HMAC-verified durable inbox;
@@ -58,7 +65,7 @@ identities atomically; reading pending intent is not execution.
 Run defaults, credential selection, queue seats, missing-key waits and cross-channel
 run deduplication remain owned by T36 admission. Intake itself reserves no model,
 sandbox, account, or global queue capacity. Missing setup never creates a run here.
-T38 must use that admission boundary rather than implementing another run creator.
+Command execution uses that admission boundary and has no other run creator.
 
 Verify with `make test-target TARGET=tests/security/test_github_commands.py`.
 Set `CONTINUUM_T37_TEST_DATABASE_URL` only to a disposable loopback PostgreSQL 17

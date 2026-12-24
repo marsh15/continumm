@@ -81,7 +81,7 @@ def _setup_resources(monkeypatch):
     captured = {}
 
     class Worker:
-        def __init__(self, store, process_inbox, run_workflow, *, publish_status):
+        def __init__(self, store, process_inbox, run_workflow, *, publish_status, expire_overdue):
             captured["publish_status"] = publish_status
 
     monkeypatch.setattr(workflow_resources, "_require_base_settings", lambda _settings: None)

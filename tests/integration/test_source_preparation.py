@@ -29,8 +29,10 @@ from test_agent_loop import t22_database as t22_database
 from continuum_api.artifacts.archives import ArchiveFile
 from continuum_api.artifacts.checkpoints import CheckpointStorageError
 from continuum_api.repositories.preflight import EligibilityReceipt, RepositoryAccessProof
+from continuum_api.runtime.activity_runner import ActivityRunner
 from continuum_api.runtime.approvals import RepositoryPublicationFacts
 from continuum_api.runtime.artifact_persistence import ArtifactPersistence
+from continuum_api.runtime.cancellation import CancellationService
 from continuum_api.runtime.github_source_fetcher import GitHubSourceFetcher
 from continuum_api.runtime.leases import ExecutionLease, LeaseLost, QueueService
 from continuum_api.runtime.persistence import Principal, ReplayPolicy, RuntimeRepository
@@ -141,6 +143,15 @@ def _start_source_run(
     profile_id: str,
     receipt: EligibilityReceipt,
 ) -> tuple[Principal, ExecutionLease]:
+    principal, run_id = _seed_source_run(store, profile_id, receipt)
+    lease = QueueService(store.runtime_engine, principal).claim_one("source-preparation-test")
+    assert lease is not None and lease.run_id == run_id
+    return principal, lease
+
+
+def _seed_source_run(
+    store: T22Database, profile_id: str, receipt: EligibilityReceipt
+) -> tuple[Principal, UUID]:
     owner_id = uuid4()
     principal = Principal(owner_id)
     with store.admin_engine.begin() as connection:
@@ -172,7 +183,7 @@ def _start_source_run(
         repository = RuntimeRepository(connection, principal)
         run_id = repository.create_run(github_repository_id=_REPOSITORY_ID, issue_number=1)
         step_id = repository.create_step(run_id, "admission.source", "source_preparation")
-        repository.create_job(run_id, step_id, replay_policy=ReplayPolicy.ATTENTION_ON_UNKNOWN)
+        repository.create_job(run_id, step_id, replay_policy=ReplayPolicy.REPLAY_SAFE)
     with store.runtime_engine.begin() as connection:
         RuntimeRepository(connection, principal)
         connection.execute(
@@ -197,9 +208,7 @@ def _start_source_run(
                 "digest": hashlib.sha256(str(run_id).encode()).digest(),
             },
         )
-    lease = QueueService(store.runtime_engine, principal).claim_one("source-preparation-test")
-    assert lease is not None and lease.run_id == run_id
-    return principal, lease
+    return principal, run_id
 
 
 @pytest.mark.parametrize(
@@ -464,6 +473,89 @@ def test_fetch_error_is_sanitized_and_never_uploads(
         assert "private-token-value" not in str(error.value)
         assert requests == []
     finally:
+        asyncio.run(storage.aclose())
+
+
+def test_failed_fetch_and_failed_read_back_are_retried_with_one_accepted_checkpoint(
+    t22_database: T22Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    receipt = _receipt(_PYTHON_FILES, "python-pytest")
+    principal, run_id = _seed_source_run(t22_database, "python-pytest", receipt)
+    storage, _requests = _storage_fixture(tmp_path / str(run_id))
+    checkpoints = _checkpoint_service(
+        t22_database.runtime_engine,
+        principal,
+        ArtifactPersistence(t22_database.runtime_engine),
+        storage,
+    )
+    fetches = 0
+
+    def fetch(*_args: object) -> Iterable[ArchiveFile]:
+        nonlocal fetches
+        fetches += 1
+        if fetches == 1:
+            raise TimeoutError("GitHub did not answer")
+        return _PYTHON_FILES
+
+    runner = ActivityRunner(
+        t22_database.runtime_engine,
+        principal,
+        {
+            "source_preparation": SourcePreparationActivityHandler(
+                t22_database.runtime_engine, principal, checkpoints, fetch
+            )
+        },
+        lease_owner="source-retry-test",
+    )
+
+    def attempt() -> None:
+        with t22_database.admin_engine.begin() as connection:
+            connection.execute(
+                text(
+                    "UPDATE runtime_private.jobs SET available_at=clock_timestamp() "
+                    "WHERE run_id=:run AND status='queued'"
+                ),
+                {"run": run_id},
+            )
+        asyncio.run(runner.run_admitted(run_id, max_jobs=1, max_seconds=60))
+
+    read_back = checkpoints._download_for_reconciliation
+
+    async def lose_read_back(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    try:
+        with pytest.raises(SourcePreparationError, match="source_fetch_unavailable"):
+            attempt()
+        # The upload arrived, but the worker could not confirm it.
+        monkeypatch.setattr(checkpoints, "_download_for_reconciliation", lose_read_back)
+        with pytest.raises(CheckpointStorageError, match="artifact_upload_outcome_unknown"):
+            attempt()
+        monkeypatch.setattr(checkpoints, "_download_for_reconciliation", read_back)
+        attempt()
+
+        with t22_database.runtime_engine.begin() as connection:
+            RuntimeRepository(connection, principal)
+            steps = dict(
+                connection.execute(
+                    text("SELECT activity, status FROM runtime_private.steps WHERE run_id=:run"),
+                    {"run": run_id},
+                )
+                .tuples()
+                .all()
+            )
+            uploads = sorted(
+                connection.execute(
+                    text("SELECT status FROM runtime_private.artifact_uploads WHERE run_id=:run"),
+                    {"run": run_id},
+                ).scalars()
+            )
+        assert steps == {"source_preparation": "succeeded", "agent_turn": "queued"}
+        # Each attempt writes its own object; the unconfirmed one stays charged for cleanup.
+        assert uploads == ["committed", "unknown"]
+    finally:
+        # The admission queue has ten seats, which this module shares.
+        CancellationService(t22_database.runtime_engine, principal).cancel(run_id)
         asyncio.run(storage.aclose())
 
 

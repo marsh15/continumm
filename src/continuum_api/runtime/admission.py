@@ -883,9 +883,8 @@ class AdmissionService:
                 )
                 repository = RuntimeRepository(connection, self._principal)
                 step_id = repository.create_step(run_id, "admission.source", "source_preparation")
-                repository.create_job(
-                    run_id, step_id, replay_policy=ReplayPolicy.ATTENTION_ON_UNKNOWN
-                )
+                # It only reads GitHub, and at most one attempt's checkpoint is accepted.
+                repository.create_job(run_id, step_id, replay_policy=ReplayPolicy.REPLAY_SAFE)
                 connection.execute(
                     text(
                         "INSERT INTO runtime_private.run_admission_pins "

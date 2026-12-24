@@ -29,7 +29,10 @@ MAX_WAKE_SECONDS = 300.0
 DEFAULT_WAKE_DELIVERIES = 5
 DEFAULT_WAKE_RUNS = 2
 DEFAULT_WAKE_JOBS = 2
-DEFAULT_WAKE_SECONDS = 60.0
+# One candidate validation needs most of this window, so a shorter one would
+# interrupt it on every drain.
+DEFAULT_WAKE_SECONDS = 300.0
+MIN_NEXT_RUN_SECONDS = 180.0
 DEFAULT_WAKE_HEARTBEAT_SECONDS = 10.0
 _INBOX_OUTCOMES = frozenset({"processed", "inert", "rejected"})
 _RUN_STOP_REASONS = frozenset({"idle", "waiting", "job_limit", "time_limit"})
@@ -75,6 +78,7 @@ class WakeDrainReceipt:
 InboxProcessor = Callable[[InboxWork], Awaitable[str]]
 WorkflowRunner = Callable[[RunWork, int, float], Awaitable[object]]
 StatusPublisher = Callable[[StatusWork], Awaitable[bool]]
+Housekeeper = Callable[[], Awaitable[None]]
 
 
 class BoundedWakeWorker:
@@ -87,6 +91,7 @@ class BoundedWakeWorker:
         run_workflow: WorkflowRunner,
         *,
         publish_status: StatusPublisher | None = None,
+        expire_overdue: Housekeeper | None = None,
         max_status_comments: int = 3,
         max_deliveries: int = DEFAULT_WAKE_DELIVERIES,
         max_runs: int = DEFAULT_WAKE_RUNS,
@@ -98,6 +103,9 @@ class BoundedWakeWorker:
         if publish_status is not None and not _is_async_callable(publish_status):
             raise ValueError("wake_worker_callback_must_be_async")
         self._publish_status = publish_status
+        if expire_overdue is not None and not _is_async_callable(expire_overdue):
+            raise ValueError("wake_worker_callback_must_be_async")
+        self._expire_overdue = expire_overdue
         self._max_status_comments = max_status_comments
         _validate_bound("deliveries", max_deliveries, 1, MAX_WAKE_DELIVERIES)
         _validate_bound("runs", max_runs, 1, MAX_WAKE_RUNS)
@@ -189,6 +197,13 @@ class BoundedWakeWorker:
         can_finish = True
 
         try:
+            if self._expire_overdue is not None:
+                try:
+                    await self._expire_overdue()
+                except Exception as error:
+                    # Overdue work stays actionable, so a later wake retries it.
+                    _log_failure("wake_expiry", error)
+
             for _ in range(self._max_deliveries):
                 item = await asyncio.to_thread(self._store.next_inbox, lease)
                 if item is None:
@@ -215,6 +230,10 @@ class BoundedWakeWorker:
                 stop_reason = "job_limit"
 
             for _ in range(self._max_runs):
+                if seen_run_ids and self._remaining(started_at) < MIN_NEXT_RUN_SECONDS:
+                    # Leave the next run due; the store keeps this wake unfinished.
+                    stop_reason = "time_limit"
+                    break
                 run = await asyncio.to_thread(self._store.next_run, lease)
                 if run is None:
                     break
@@ -226,9 +245,10 @@ class BoundedWakeWorker:
                 seen_run_ids.add(run_id)
                 if not await self._is_current(lease):
                     return WakeDrainReceipt("stale", consumed, runs_started, jobs_started)
-                remaining = max(0.001, self._max_seconds - (time.monotonic() - started_at))
                 try:
-                    receipt = await self._run_workflow(run, self._max_jobs, remaining)
+                    receipt = await self._run_workflow(
+                        run, self._max_jobs, max(0.001, self._remaining(started_at))
+                    )
                 except Exception as error:
                     _log_failure("wake_workflow", error)
                     can_finish = False
@@ -309,6 +329,9 @@ class BoundedWakeWorker:
                 status_attempted,
                 status_confirmed,
             )
+
+    def _remaining(self, started_at: float) -> float:
+        return self._max_seconds - (time.monotonic() - started_at)
 
     async def _is_current(self, lease: DrainLease) -> bool:
         try:

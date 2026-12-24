@@ -113,9 +113,10 @@ def build_agent_context(
     ``provider_call_id``, ``tool_name``, and its accepted ``accepted_payload``.
     The caller must load and verify these records under its durable run lock.
 
-    Native history already carries every earlier result, so provider contexts do
-    not repeat them. ``rebuild_of`` is a persisted context being verified; one
-    written in the older repeating format is rebuilt in that format.
+    Native history already carries every earlier result and the reviewer feedback
+    that opened the current revision, so provider contexts do not repeat them.
+    ``rebuild_of`` is a persisted context being verified; one written in an older
+    repeating format is rebuilt in that format.
     """
     try:
         pinned = _validate_initial(initial_context)
@@ -168,7 +169,11 @@ def build_agent_context(
         current["budget"] = dict(budget)
         if key is None or (rebuild_of is not None and _VISIBLE_RESULTS in rebuild_of):
             current.update(_visible_context(visible))
-        if feedback is not None:
+        if feedback is not None and (
+            key is None
+            or not _feedback_already_sent(accepted_turns, feedback)
+            or (rebuild_of is not None and "revision_feedback" in rebuild_of)
+        ):
             current["revision_feedback"] = feedback
         if history and key is not None:
             current[key] = history
@@ -180,6 +185,12 @@ def build_agent_context(
         raise
     except (TypeError, ValueError, KeyError, RecursionError, OverflowError):
         raise AgentContextError("agent_context_invalid") from None
+
+
+def _feedback_already_sent(
+    accepted_turns: Sequence[Mapping[str, Any]], feedback: Mapping[str, Any]
+) -> bool:
+    return any(turn["context"].get("revision_feedback") == feedback for turn in accepted_turns)
 
 
 def _validate_initial(value: Mapping[str, Any]) -> dict[str, Any]:

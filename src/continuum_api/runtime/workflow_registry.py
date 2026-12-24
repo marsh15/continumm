@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from sqlalchemy import Engine
@@ -75,6 +76,7 @@ def build_workflow_activity_runner(
     evaluation: bool = False,
     hidden_checks: ManagedHiddenCheckService | None = None,
     hidden_check_selector: HiddenCheckSelector | None = None,
+    ensure_sandbox_slot: Callable[[Principal], Awaitable[None]] | None = None,
 ) -> ActivityRunner:
     """Compose the fixed admitted workflow registry around injected services.
 
@@ -114,6 +116,7 @@ def build_workflow_activity_runner(
         transitions,
         hidden_checks=hidden_checks,
         hidden_check_selector=hidden_check_selector,
+        ensure_sandbox_slot=ensure_sandbox_slot,
     )
     approval_freeze = ApprovalFreezeActivityHandler(engine, principal, approvals)
     handlers: dict[str, ActivityHandler] = {
