@@ -337,6 +337,29 @@ class SandboxAllocationService:
         except SandboxAllocationError as error:
             raise SandboxAllocationServiceError(error.code) from None
 
+    async def ensure_slot_available(self, principal: Principal) -> None:
+        """Free a slot left by an interrupted worker, or report that it is in use.
+
+        Only a holder whose creating attempt has no live lease is stopped, under
+        its own owner. The slot itself is released only by the usual proof that
+        the whole sandbox stopped.
+        """
+        try:
+            slot = await asyncio.to_thread(self._store.active_slot, principal)
+            if slot is not None and slot.orphaned:
+                holder = Principal(slot.owner_id)
+                try:
+                    current = await self.observe(holder, slot.allocation_id)
+                    if current.status not in {"stopped", "destroyed", "not_applied", "released"}:
+                        await self.stop(holder, slot.allocation_id)
+                except SandboxAllocationServiceError as error:
+                    _log_error_type("release_orphaned_slot", error)
+                slot = await asyncio.to_thread(self._store.active_slot, principal)
+        except SandboxAllocationError as error:
+            raise SandboxAllocationServiceError(error.code) from None
+        if slot is not None:
+            raise SandboxAllocationServiceError("sandbox_slot_unavailable")
+
     async def stop(self, principal: Principal, allocation_id: UUID) -> AllocationReservation:
         authorized_stops: list[AllocationReservation] = []
         try:

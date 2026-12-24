@@ -105,9 +105,9 @@ full jitter with a one-second initial cap and a 60-second maximum; a later
 provider `retry_after` takes precedence when it remains before the run deadline.
 If the next retry would reach or pass the deadline, the job and run fail.
 Missing credentials persist `waiting_credentials` without advancing the
-failure counter. Resource exhaustion persists `waiting_capacity`; an explicit
-provider resume time allows automatic recovery, while an unknown capacity
-window waits for an operator-triggered later transition. Invalid input and
+failure counter. The scheduler can persist `waiting_capacity` for exhausted
+resources, with an optional resume time, but no current activity handler reports
+that failure class; a busy sandbox slot is retried instead. Invalid input and
 unsupported environments fail without retry. Unknown effects, conflicts,
 corrupt artifacts, and lost model responses stop in `needs_attention`.
 

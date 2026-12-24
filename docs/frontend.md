@@ -1,8 +1,8 @@
 # Frontend console
 
-The root route remains a foundation status page. The public service has not launched, and it does not imply that sign-in, repository connection, run creation, review, or publication are available. Its live checks read `/health/live` and `/health/ready`; readiness checks runtime database connectivity and displays an API error and request ID when it fails.
+The root route is a status page. It does not imply that sign-in, run creation, or publication are configured. Its live checks read `/health/live` and `/health/ready`; readiness checks runtime database connectivity and displays an API error and request ID when it fails.
 
-The console routes are `/runs` (task list and task submission), `/runs/:runId` (snapshot and committed event history), `/runs/:runId/review`, `/settings/repositories` (saved provider keys and repository defaults) and `/operations`. The header reads `GET /api/v1/auth/session` and shows either the signed-in GitHub login with a CSRF-protected sign-out, or a link to `/api/v1/auth/github/start`. Authentication is an injected backend boundary; the default app resolver returns 401, so every page shows the API's access error or a sign-in prompt until a trusted session boundary is configured.
+The console routes are `/runs` (task list and task submission), `/runs/:runId` (snapshot and committed event history), `/runs/:runId/review`, `/settings/repositories` (saved provider keys and repository defaults), `/settings/account` (sign-out and account deletion) and `/operations` (operators only). The header reads `GET /api/v1/auth/session` and shows either the signed-in GitHub login with a CSRF-protected sign-out, or a link to `/api/v1/auth/github/start`. GitHub sign-in needs server configuration; without it the API answers 401 and every page shows an access error or a sign-in prompt. After sign-in the console opens at its start page, not at the link that was first requested.
 
 If a sign-out request fails, the header announces the failure and keeps the
 sign-out button available for retry. The console clears its session cache after
@@ -40,13 +40,18 @@ API errors use `code`, `message`, `retryable`, and `request_id`; the server also
 
 Run event sequence numbers and cursors stay as decimal strings. The client uses `BigInt` to order and deduplicate them without losing PostgreSQL `int8` precision. Event history loads in pages of 50, with a maximum of 10 saved pages and a bounded 500-event live buffer. The “Load more events” control advances the history cursor; the run snapshot remains the source of current status.
 
-The same-origin `EventSource` uses the session cookie and listens for `run.event`, `history.reset`, and `stream.error`. A committed event advances the timeline and triggers a run snapshot refetch. Duplicate replay is ignored. A sequence gap or reset closes the current source, refetches the snapshot and first event page, then starts a replacement stream at the refreshed watermark. Native reconnects preserve `Last-Event-ID`; new sources start from the latest snapshot watermark. Connection retries use bounded exponential delays, stop after three failed attempts, and require a user retry after the budget is exhausted or the server closes the stream. A CLOSED stream or authentication event also clears and rechecks cached run data so a revoked session cannot leave stale private details on screen. Unmounting or changing the run closes the stream.
+The same-origin `EventSource` uses the session cookie and listens for `run.event`, `history.reset`, and `stream.error`. A committed event advances the timeline and triggers a run snapshot refetch. Duplicate replay is ignored. A sequence gap or reset closes the current source, refetches the snapshot and then the loaded event pages, and starts a replacement stream at the refreshed watermark. Native reconnects preserve `Last-Event-ID`; new sources start from the latest snapshot watermark. The server ends every stream after 60 seconds; the client renews such a stream quietly, and stops with “Live updates ended” once a finished run's last event has arrived. Streams that fail early use bounded exponential delays, stop after three failed attempts, and then require a user retry. A closed stream rechecks the run but keeps loaded data on screen if that check fails. An authentication event, or a 401 or 404 answer when the page reads the run, its history, or its review, removes the private details. Unmounting or changing the run closes the stream.
 
 FastAPI serves the Vite production output from `frontend/dist` in a local checkout and `/app/static` in the container. Only files resolved within that static directory are served. Extensionless browser routes receive the SPA shell; missing `/api`, `/auth`, and `/health` routes remain JSON errors.
 
 From Tasks, select a registered repository and optionally enter its GitHub issue
 number. Review the current branch, commit, test command, provider, limits and
 retention before submitting. If the admission inputs change, review the new preview.
+
+When a run stops or pauses, its page explains the state and, for a known
+`reason_code`, the cause. When a long history is not fully loaded, the page reads
+a stopped run's last events separately to find it. The recent task list shows the newest runs only; it has
+no paging.
 
 A run waiting for a provider key can resume with an active saved key or a key
 provided for that run. The run page also supports cancellation and displays

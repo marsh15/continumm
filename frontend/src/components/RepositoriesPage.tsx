@@ -248,7 +248,12 @@ function RepositoryCard({
   );
 }
 
-function CredentialsSection({ credentials }: { credentials: RepositoryCredential[] }) {
+function CredentialsSection({ credentials, loading, failed, onRetry }: {
+  credentials: RepositoryCredential[];
+  loading: boolean;
+  failed: boolean;
+  onRetry: () => void;
+}) {
   const queryClient = useQueryClient();
   const [provider, setProvider] = useState<RepositoryProvider>("openai");
   const [secret, setSecret] = useState("");
@@ -334,6 +339,11 @@ function CredentialsSection({ credentials }: { credentials: RepositoryCredential
             </li>
           ))}
         </ul>
+      ) : loading ? <p className="repository-message" role="status">Loading saved keys…</p> : failed ? (
+        <>
+          <p className="repository-message">Saved keys could not be loaded.</p>
+          <button className="text-button" type="button" onClick={onRetry}>Retry loading keys</button>
+        </>
       ) : <p className="repository-message">No saved keys yet.</p>}
     </section>
   );
@@ -405,7 +415,8 @@ export function RepositoriesPage() {
       {queryUnauthenticated ? <SignInNotice /> : null}
       {!queryUnauthenticated ? (
         <>
-          <CredentialsSection credentials={credentials} />
+          <CredentialsSection credentials={credentials} loading={credentialsQuery.isPending}
+            failed={credentialsQuery.isError} onRetry={() => void credentialsQuery.refetch()} />
           <section className="repository-register-section" aria-labelledby="register-repository-title">
             <div className="repository-section-heading">
               <div><h2 id="register-repository-title">Register a repository</h2></div>

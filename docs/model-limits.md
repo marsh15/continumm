@@ -4,9 +4,9 @@ At its first durable turn preparation, each run pins the provider/model identity
 objective, constraints, policy, and tool-schema digest. Later turns cannot
 switch provider or exact model ID or replace the pinned task inputs. Rework and
 repair turns share the same run ledger; they do not receive a fresh allowance.
-Public command admission is a later task; it must supply the initial task snapshot
-before this boundary. Revision feedback is rejected until T28 provides a durable
-feedback record, rather than accepting caller-supplied history or feedback.
+[Admission](run-admission.md) supplies the initial task snapshot. Revision
+feedback is read only from the owner's stored decision; caller-supplied history
+or feedback is rejected.
 
 The current limits are 30 durable model request intents per run, 120,000
 input tokens per run, 30,000 output tokens per run (used plus reserved), and
@@ -24,8 +24,9 @@ canonical request plus provider continuation is limited to 65,536 UTF-8 bytes;
 required native continuation is never silently truncated or dropped.
 
 Provider history already carries the pinned task and every accepted tool
-result, so later user messages repeat neither; they hold the current budget and
-any revision feedback. The persisted context still records the pinned task for
+result, so later user messages repeat neither; they hold the current budget. Revision
+feedback is sent once, on the first turn of its revision, because provider
+history carries it afterwards. The persisted context still records the pinned task for
 verification. Turns persisted in the older format, which repeated recent
 results in each message, are verified and replayed exactly as they were sent.
 In practice the byte limit and input budget end a run before 30 turns when tool
@@ -61,5 +62,5 @@ provider history. Existing prepared turns with no verifiable source manifest
 fail closed rather than being sent after upgrade.
 
 No live or paid provider evaluation is part of CI. The `eval-live` command
-continues to refuse dispatch until the controlled admitted-run harness is
-available and explicitly configured.
+refuses to dispatch until every run ID and spend flag is supplied explicitly.
+See [evaluation](evaluation.md).

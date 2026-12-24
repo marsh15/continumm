@@ -15,6 +15,7 @@ from continuum_api.runtime.github_pr_publication import (
     GitHubPullRequestService,
 )
 from continuum_api.runtime.github_publication import (
+    RETRYABLE_READ_CODES,
     GitHubBranchPublicationError,
     GitHubBranchPublicationService,
 )
@@ -26,6 +27,16 @@ _LOGICAL_KEY = re.compile(
     r"^publish-approved:(?P<approval>[0-9a-f]{32})(?::part:(?P<slice>0|[1-9][0-9]{0,5}))?$"
 )
 _PR_REMOTE_STATES = frozenset({"open", "closed", "merged"})
+
+
+class PublicationReadUnavailable(RuntimeError):
+    """A publication step stopped on a failed read and may be repeated."""
+
+    repeatable = True
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(code)
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +80,8 @@ class ApprovedPublicationActivityHandler:
         try:
             branch = await self._branch_publication.publish(lease, binding.approval_id, digest)
         except GitHubBranchPublicationError as error:
+            if error.code in RETRYABLE_READ_CODES:
+                raise PublicationReadUnavailable(error.code) from None
             return self._attention(lease, binding, "branch", error.code)
         except ApprovalError as error:
             return self._attention(lease, binding, "branch", error.code)
@@ -106,6 +119,9 @@ class ApprovedPublicationActivityHandler:
         except ApprovalError as error:
             return self._attention(lease, binding, "pull_request", error.code)
 
+        if pull_request.status == "unavailable":
+            # A read failed while the create operation was still "prepared".
+            raise PublicationReadUnavailable("github_pr_read_unavailable")
         if _is_successful_pull_request(pull_request):
             try:
                 return self._transitions.complete_publication(lease, binding.approval_id, digest)

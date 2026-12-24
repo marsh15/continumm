@@ -541,7 +541,9 @@ def test_cancelled_unknown_pr_is_visible_and_adopted_through_owner_scoped_api(
             assert "request_metadata" not in effect
             assert len([item for item in effects if item["kind"] == "resource_reservation"]) == 100
             assert len([item for item in effects if item["kind"] == "dispatch_intent"]) == 1
-            assert len([item for item in effects if item["kind"] == "cleanup_intent"]) == 2
+            # Nothing is left to stop: this run holds no sandbox. Its unknown effects
+            # still have to be observed.
+            assert len([item for item in effects if item["kind"] == "cleanup_intent"]) == 1
             assert all("secret" not in str(item) for item in effects)
             assert all(item["status"] != "completed" for item in effects)
             assert listed.headers["cache-control"] == "private, no-store"

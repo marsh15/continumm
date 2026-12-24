@@ -435,8 +435,21 @@ def test_revision_feedback_is_bound_without_changing_the_pinned_task() -> None:
         budget=_BUDGET,
         revision_feedback=feedback,
     )
-    assert next_context["revision_feedback"] == feedback
-    assert "Please add a regression test" in str(next_context["openai_continuation_items"])
+    # The conversation already holds the feedback, so later turns do not resend it.
+    assert "revision_feedback" not in next_context
+    assert str(next_context).count("Please add a regression test") == 1
+
+    # A turn stored before that rule repeats it and must still verify exactly.
+    stored = {**next_context, "revision_feedback": feedback}
+    rebuilt = build_agent_context(
+        initial_context=_INITIAL,
+        accepted_turns=[accepted],
+        model_id=OPENAI_MODEL_ID,
+        budget=_BUDGET,
+        revision_feedback=feedback,
+        rebuild_of=stored,
+    )
+    assert rebuilt == stored
     assert context_source_sha256(
         initial_context=_INITIAL,
         accepted_turn_ids=[],

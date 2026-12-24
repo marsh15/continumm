@@ -58,8 +58,9 @@ new public admission. Existing account/issue uniqueness still prevents duplicate
 
 The trusted continuation method locks and validates T35's original comment
 snapshot and claims it in this same transaction. A full queue or another failed
-check rolls back both run creation and claim. Public comment verification and
-command handling remain T37/T38 work; no new public continuation endpoint exists.
+check rolls back both run creation and claim. [Command intake](github-commands.md)
+verifies comments and [command execution](github-command-execution.md) calls this
+method; no public continuation endpoint exists.
 
 ## Queue and dispatch limits
 
@@ -117,7 +118,7 @@ Hosted migration/bootstrap has not been demonstrated.
 
 ## Verification
 
-Final checks passed 617 Python tests (154 optional database skips), formatting,
+At the time of this task, checks passed 617 Python tests (154 optional database skips), formatting,
 lint, strict typing across 89 source files and package build. OpenAPI generation
 and frontend checks passed, including 27 component tests, 11 browser tests and
 the production frontend build.

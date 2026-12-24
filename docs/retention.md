@@ -18,7 +18,7 @@ Database rows keep only the run status, record identities, provenance, and exist
 
 Remote deletion is deliberately reported from adapter evidence. The current application has no provider API for deleting stored model requests or provider backups, and no sandbox cleanup adapter is configured by default. Those items remain pending or become `unsupported`; Continumm does not describe them as erased. The same distinction applies to copies in provider backups and logs. Application cleanup can confirm deletion from the configured active object store, but it cannot promise immediate erasure from provider backups or logs.
 
-`python -m continuum_api.worker --retention --max-jobs 25` runs one bounded local cleanup drain. It processes due database expiry, account deletion, webhook-body cleanup, and any cleanup adapter configured by the caller. Without a remote adapter, it leaves object, sandbox, and provider references pending for a later configured drain.
+`python -m continuum_api.worker --retention --max-jobs 25` runs one bounded local cleanup drain. It expires overdue runs and approvals, closes expired deliveries, and processes due content expiry, account deletion, webhook-body cleanup, and any cleanup adapter configured by the caller. Without a remote adapter, it leaves object, sandbox, and provider references pending for a later configured drain.
 
 Private object deletion is explicitly enabled with `worker --retention --delete-objects`
 and configured Supabase access. The production adapter checks the private bucket,

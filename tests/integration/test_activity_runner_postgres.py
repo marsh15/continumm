@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+import pytest
 from sqlalchemy import text
 from test_agent_loop import T22Database
 from test_agent_loop import t22_database as t22_database
@@ -15,7 +16,12 @@ from continuum_api.runtime.activity_runner import (
     RunnerStopReason,
 )
 from continuum_api.runtime.leases import ExecutionLease, QueueService
-from continuum_api.runtime.persistence import Principal, RunStatus, RuntimeRepository
+from continuum_api.runtime.persistence import (
+    Principal,
+    ReplayPolicy,
+    RunStatus,
+    RuntimeRepository,
+)
 from continuum_api.runtime.transitions import TransitionService
 
 
@@ -133,3 +139,165 @@ def test_runner_claims_admitted_run_and_handler_persists_result(
         result={"handled_run_id": str(hidden_run)},
         target_run_status=RunStatus.NEEDS_ATTENTION,
     )
+
+
+class _CodedError(RuntimeError):
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(code)
+
+
+def _one_job_run(
+    database: T22Database, activity: str, replay_policy: ReplayPolicy = ReplayPolicy.REPLAY_SAFE
+) -> tuple[Principal, UUID]:
+    principal = Principal(uuid4())
+    with database.admin_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO runtime_private.users (user_id, github_user_id) "
+                "VALUES (:owner_id, :github_user_id)"
+            ),
+            {
+                "owner_id": principal.account_id,
+                "github_user_id": principal.account_id.int % 900_000_000 + 1,
+            },
+        )
+    with database.runtime_engine.begin() as connection:
+        repository = RuntimeRepository(connection, principal)
+        run_id = repository.create_run()
+        step_id = repository.create_step(run_id, f"activity:{activity}", activity)
+        repository.create_job(run_id, step_id, replay_policy=replay_policy)
+    return principal, run_id
+
+
+def _run_failing_step(database: T22Database, principal: Principal, run_id: UUID, activity, code):
+    calls = []
+
+    async def fail(lease: ExecutionLease) -> None:
+        calls.append(lease.generation)
+        raise _CodedError(code)
+
+    runner = ActivityRunner(
+        database.runtime_engine, principal, {activity: fail}, lease_owner="failing-worker"
+    )
+    try:
+        asyncio.run(runner.run_admitted(run_id, max_jobs=1, max_seconds=10))
+    except _CodedError as error:
+        assert error.code == code
+    return calls
+
+
+def _run_facts(database: T22Database, run_id: UUID):
+    with database.admin_engine.connect() as connection:
+        run = connection.execute(
+            text(
+                "SELECT run.status, job.status AS job_status, job.lease_owner, "
+                "job.available_at - clock_timestamp() AS wait "
+                "FROM runtime_private.runs AS run JOIN runtime_private.jobs AS job "
+                "ON job.owner_id=run.owner_id AND job.run_id=run.run_id WHERE run.run_id=:run"
+            ),
+            {"run": run_id},
+        ).one()
+        reasons = (
+            connection.execute(
+                text(
+                    "SELECT payload->>'reason_code' FROM runtime_private.events "
+                    "WHERE run_id=:run AND payload ? 'reason_code' ORDER BY sequence"
+                ),
+                {"run": run_id},
+            )
+            .scalars()
+            .all()
+        )
+    return run, list(reasons)
+
+
+def _make_due(database: T22Database, run_id: UUID) -> None:
+    with database.admin_engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE runtime_private.jobs SET available_at=clock_timestamp() WHERE run_id=:run"
+            ),
+            {"run": run_id},
+        )
+
+
+def test_permanent_handler_error_ends_the_run_and_releases_its_job(
+    t22_database: T22Database,
+) -> None:
+    principal, run_id = _one_job_run(t22_database, "agent_turn")
+
+    calls = _run_failing_step(t22_database, principal, run_id, "agent_turn", "agent_request_limit")
+    again = _run_failing_step(t22_database, principal, run_id, "agent_turn", "agent_request_limit")
+
+    run, reasons = _run_facts(t22_database, run_id)
+    assert (calls, again) == ([1], [])
+    assert (run.status, run.job_status, run.lease_owner) == ("failed", "failed", None)
+    assert reasons == ["agent_request_limit"]
+
+
+@pytest.mark.parametrize(
+    ("activity", "final_status"),
+    [("agent_turn", "failed"), ("publish_approved", "needs_attention")],
+)
+def test_temporary_handler_error_is_retried_three_times_then_stops(
+    t22_database: T22Database, activity: str, final_status: str
+) -> None:
+    principal, run_id = _one_job_run(t22_database, activity)
+
+    for expected_wait in (60, 300):
+        assert _run_failing_step(
+            t22_database, principal, run_id, activity, "github_api_unavailable"
+        )
+        run, _reasons = _run_facts(t22_database, run_id)
+        assert (run.status, run.job_status) == ("running", "queued")
+        assert expected_wait - 30 < run.wait.total_seconds() <= expected_wait
+        # The delay is real: the job is not due yet.
+        assert not _run_failing_step(
+            t22_database, principal, run_id, activity, "github_api_unavailable"
+        )
+        _make_due(t22_database, run_id)
+    assert _run_failing_step(t22_database, principal, run_id, activity, "github_api_unavailable")
+
+    run, reasons = _run_facts(t22_database, run_id)
+    assert (run.status, run.job_status) == (final_status, "failed")
+    assert reasons == ["github_api_unavailable"] * 3
+
+
+def test_unrepeatable_handler_error_goes_to_attention_after_one_attempt(
+    t22_database: T22Database,
+) -> None:
+    principal, run_id = _one_job_run(
+        t22_database, "source_preparation", ReplayPolicy.ATTENTION_ON_UNKNOWN
+    )
+
+    calls = _run_failing_step(
+        t22_database, principal, run_id, "source_preparation", "source_fetch_unavailable"
+    )
+
+    run, _reasons = _run_facts(t22_database, run_id)
+    assert calls == [1]
+    assert (run.status, run.job_status) == ("needs_attention", "failed")
+
+
+def test_handler_that_recorded_its_own_outcome_keeps_it(t22_database: T22Database) -> None:
+    principal, run_id = _one_job_run(t22_database, "agent_turn")
+
+    async def commit_then_fail(lease: ExecutionLease) -> None:
+        TransitionService(t22_database.runtime_engine, principal).commit_result(
+            lease=lease, result={"kept": True}, target_run_status=RunStatus.NEEDS_ATTENTION
+        )
+        raise _CodedError("agent_request_limit")
+
+    runner = ActivityRunner(
+        t22_database.runtime_engine,
+        principal,
+        {"agent_turn": commit_then_fail},
+        lease_owner="late-failure-worker",
+    )
+    with pytest.raises(_CodedError):
+        asyncio.run(runner.run_admitted(run_id, max_jobs=1, max_seconds=10))
+
+    run, reasons = _run_facts(t22_database, run_id)
+    assert (run.status, run.job_status) == ("needs_attention", "succeeded")
+    assert reasons == []

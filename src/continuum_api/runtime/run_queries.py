@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Engine, text
 
 from continuum_api.credentials import CredentialProvider
+from continuum_api.runtime.activity_failures import PUBLIC_REASON_CODES
 from continuum_api.runtime.persistence import (
     Principal,
     RunRecord,
@@ -118,6 +119,21 @@ class EventData(BaseModel):
             "unknown_effect",
             "remote_conflict",
             "corrupt_artifact",
+        ]
+        | None
+    ) = None
+    reason_code: (
+        Literal[
+            "agent_request_limit",
+            "agent_input_budget_exceeded",
+            "agent_output_budget_exceeded",
+            "agent_model_budget_exceeded",
+            "agent_context_size_limit",
+            "agent_context_continuation_limit",
+            "candidate_unchanged",
+            "approval_base_branch_moved",
+            "workspace_prior_allocation_unresolved",
+            "sandbox_slot_unavailable",
         ]
         | None
     ) = None
@@ -249,6 +265,9 @@ def project_event_data(payload: dict[str, Any]) -> EventData:
     failure_class = payload.get("failure_class")
     if isinstance(failure_class, str) and failure_class in _FAILURE_VALUES:
         projected["failure_class"] = failure_class
+    reason_code = payload.get("reason_code")
+    if isinstance(reason_code, str) and reason_code in PUBLIC_REASON_CODES:
+        projected["reason_code"] = reason_code
     replay_policy = payload.get("replay_policy")
     if isinstance(replay_policy, str) and replay_policy in {
         "replay_safe",

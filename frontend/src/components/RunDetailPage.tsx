@@ -20,6 +20,8 @@ import {
 import { mergeBySequence } from "../api/sequence";
 import { ErrorDisplay } from "./ErrorDisplay";
 import { RunArtifactDownloads } from "./RunArtifactDownloads";
+import { latestReason, RECENT_EVENTS, statusGuidance } from "./runGuidance";
+import { useAccessDenied } from "./useAccessDenied";
 import {
   runEventPagesQueryKey,
   runSnapshotQueryKey,
@@ -290,6 +292,8 @@ function StreamStatus({
         ? "Reconnecting to live updates"
         : connection === "syncing"
           ? "Refreshing run history"
+          : connection === "ended"
+          ? "Live updates ended"
           : connection === "disconnected"
             ? "Live updates disconnected"
             : "Connecting to live updates";
@@ -315,6 +319,8 @@ function DeleteRunSection({ runId }: { runId: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
   const mutation = useMutation({
     mutationFn: () => deleteRun(runId),
     onSuccess: async () => {
@@ -330,18 +336,29 @@ function DeleteRunSection({ runId }: { runId: string }) {
         Deleting stops the run if it is still active and makes its task content inaccessible immediately.
         Effects already sent to GitHub are not reversed.
       </p>
-      {confirming ? (
-        <div className="run-delete-actions">
-          <button className="text-button is-danger" type="button" onClick={() => mutation.mutate()} disabled={mutation.isPending}>
-            {mutation.isPending ? "Deleting…" : "Confirm delete"}
-          </button>
-          <button className="text-button" type="button" onClick={() => setConfirming(false)} disabled={mutation.isPending}>
-            Keep run
-          </button>
-        </div>
-      ) : (
-        <button className="text-button is-danger-quiet" type="button" onClick={() => setConfirming(true)}>Delete run</button>
-      )}
+      <div className="run-delete-actions">
+        <button
+          className="text-button is-danger-quiet"
+          type="button"
+          ref={trigger}
+          hidden={confirming}
+          onClick={() => {
+            setConfirming(true);
+            requestAnimationFrame(() => confirm.current?.focus());
+          }}
+        >Delete run</button>
+        {confirming ? (
+          <>
+            <button className="text-button is-danger" type="button" ref={confirm} onClick={() => mutation.mutate()} disabled={mutation.isPending}>
+              {mutation.isPending ? "Deleting…" : "Confirm delete"}
+            </button>
+            <button className="text-button" type="button" disabled={mutation.isPending} onClick={() => {
+              setConfirming(false);
+              requestAnimationFrame(() => trigger.current?.focus());
+            }}>Keep run</button>
+          </>
+        ) : null}
+      </div>
       {mutation.isError ? <ErrorDisplay error={mutation.error} title="Could not delete run" /> : null}
     </section>
   );
@@ -516,7 +533,7 @@ function RunDetailForRun({ runId }: { runId: string }) {
     queryFn: ({ pageParam, signal }) => getRunEventPage(runId, pageParam, signal),
     initialPageParam: "0" as string,
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
-    enabled: snapshotQuery.isSuccess,
+    enabled: snapshotQuery.data !== undefined,
     retry: false,
     staleTime: 0,
     refetchOnMount: "always",
@@ -531,7 +548,8 @@ function RunDetailForRun({ runId }: { runId: string }) {
     if (pendingGapCursor === undefined) return;
     reconciledGaps.current.add(pendingGapCursor);
     setReconcilingHistory(true);
-    void Promise.all([snapshotQuery.refetch(), eventPagesQuery.refetch()]).finally(() => {
+    // Snapshot first: pages read after it cannot miss an event its watermark counts.
+    void snapshotQuery.refetch().then(() => eventPagesQuery.refetch()).finally(() => {
       setReconcilingHistory(false);
     });
   }, [eventPagesQuery.refetch, pendingGapCursor, snapshotQuery.refetch]);
@@ -547,6 +565,29 @@ function RunDetailForRun({ runId }: { runId: string }) {
     snapshotQuery.data?.event_watermark ?? "0",
     streamEnabled,
   );
+  const status = snapshotQuery.data?.status;
+  const previousStatus = useRef(status);
+  useEffect(() => {
+    if (!status) return;
+    if (previousStatus.current && previousStatus.current !== status) {
+      void queryClient.invalidateQueries({ queryKey: externalEffectsQueryKey(runId) });
+    }
+    previousStatus.current = status;
+  }, [queryClient, runId, status]);
+  const snapshotDenied = useAccessDenied(snapshotQuery);
+  const historyDenied = useAccessDenied(eventPagesQuery);
+  const accessDenied = snapshotDenied || historyDenied;
+  // A long history loads oldest first, so a stopped run's last events are read separately.
+  const watermark = snapshotQuery.data?.event_watermark ?? "0";
+  const latestEventsQuery = useQuery({
+    queryKey: ["runs", runId, "latest-events", watermark],
+    queryFn: ({ signal }) => {
+      const after = BigInt(watermark) - BigInt(RECENT_EVENTS);
+      return getRunEventPage(runId, String(after > 0n ? after : 0n), signal);
+    },
+    enabled: eventPagesQuery.hasNextPage && status !== undefined && status !== "queued" && status !== "running",
+    retry: false,
+  });
   const historyEvents = eventPagesQuery.data?.pages.flatMap((page) => page.events) ?? [];
   const events = useMemo(
     () => mergeBySequence(historyEvents, stream.liveEvents),
@@ -568,17 +609,26 @@ function RunDetailForRun({ runId }: { runId: string }) {
     );
   }
 
-  if (snapshotQuery.isError || !snapshot) {
+  if (accessDenied || !snapshot) {
     return (
       <main id="main-content" tabIndex={-1} className="page-shell run-page">
         <h1>Run unavailable</h1>
-        <ErrorDisplay error={snapshotQuery.error} title="Could not load this run" />
-        <button className="text-button retry-button" type="button" onClick={() => void snapshotQuery.refetch()}>
+        <ErrorDisplay error={snapshotQuery.error ?? eventPagesQuery.error} title="Could not load this run" />
+        <button className="text-button retry-button" type="button" onClick={() => {
+          void snapshotQuery.refetch();
+          if (eventPagesQuery.isError) void eventPagesQuery.refetch();
+        }}>
           Retry loading run
         </button>
       </main>
     );
   }
+
+  const guidance = statusGuidance(snapshot.status);
+  const newestEvents = eventPagesQuery.hasNextPage
+    ? mergeBySequence(latestEventsQuery.data?.events ?? [], stream.liveEvents)
+    : events;
+  const reason = latestReason(snapshot.status, newestEvents);
 
   return (
     <main id="main-content" tabIndex={-1} className="page-shell run-page">
@@ -605,6 +655,15 @@ function RunDetailForRun({ runId }: { runId: string }) {
         <span>Run ID</span>
         <code>{snapshot.run_id}</code>
       </p>
+
+      {snapshotQuery.isError ? (
+        <>
+          <ErrorDisplay error={snapshotQuery.error} title="Could not refresh this run" />
+          <button className="text-button retry-button" type="button" onClick={() => void snapshotQuery.refetch()}>
+            Retry refreshing run
+          </button>
+        </>
+      ) : null}
 
       <section className="run-snapshot" aria-labelledby="run-snapshot-heading">
         <div className="run-section-heading">
@@ -650,6 +709,8 @@ function RunDetailForRun({ runId }: { runId: string }) {
           </div>
           <div><dt>Latest event sequence</dt><dd><code>{snapshot.event_watermark}</code></dd></div>
         </dl>
+        {guidance ? <p className="review-notice">{guidance}</p> : null}
+        {reason ? <p className="review-notice">{reason}</p> : null}
       </section>
 
       {snapshot.status === "waiting_credentials" ? (
@@ -695,11 +756,13 @@ function RunDetailForRun({ runId }: { runId: string }) {
             {reconcilingHistory ? "Checking the current snapshot and retained events…" : "Loading committed events…"}
           </p>
         ) : events.length === 0 ? (
-          <p className="timeline-message">
-            {hasHistoryGap
-              ? "No events are available in the retained history."
-              : "No events have been recorded for this run yet."}
-          </p>
+          eventPagesQuery.isError ? null : (
+            <p className="timeline-message">
+              {hasHistoryGap
+                ? "No events are available in the retained history."
+                : "No events have been recorded for this run yet."}
+            </p>
+          )
         ) : (
           <ol className="run-timeline" aria-label="Run event history">
             {events.map((event) => <RunTimelineEvent key={event.sequence} event={event} />)}

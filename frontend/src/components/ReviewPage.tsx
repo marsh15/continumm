@@ -10,6 +10,7 @@ import {
   type ReviewPhaseEvidence,
 } from "../api/client";
 import { ErrorDisplay } from "./ErrorDisplay";
+import { useAccessDenied } from "./useAccessDenied";
 
 const FEEDBACK_LIMIT_BYTES = 16 * 1024;
 const terminalStatuses = new Set(["succeeded", "failed", "cancelled", "expired"]);
@@ -34,14 +35,14 @@ function idempotencyKey(): string {
 type DiffFile = { path: string; text: string };
 
 function splitDiff(text: string, paths: string[]): DiffFile[] {
-  const sections = text.split(/(?=^diff --git )/m).filter((section) => section.startsWith("diff --git "));
+  // Only LF ends a diff line. A multiline `^` would also match after a CR or U+2028 inside
+  // changed content, letting a candidate forge a header and hide another file's diff.
+  const sections = text.split(/(?<=\n)(?=diff --git )/);
+  // Candidates stored before file headers were written cannot be split, so show the whole diff.
+  if (!sections.some((section) => section.startsWith("diff --git "))) return paths.map((path) => ({ path, text }));
   return paths.map((path) => {
-    const matching = sections.find((section) => {
-      const header = section.split("\n", 1)[0];
-      const match = /^diff --git a\/(.+) b\/(.+)$/.exec(header);
-      return match?.[2] === path || match?.[1] === path;
-    });
-    return { path, text: matching ?? text };
+    const header = `diff --git a/${path} b/${path}`;
+    return { path, text: sections.find((section) => section.split("\n", 1)[0] === header) ?? "" };
   });
 }
 
@@ -50,31 +51,55 @@ type DiffLineKind = "file" | "meta" | "hunk" | "add" | "del" | "context";
 function classifyDiff(text: string): Array<{ kind: DiffLineKind; text: string; gutter: string }> {
   let oldLine = 0;
   let newLine = 0;
+  // Lines the current hunk still owes each side. Both zero means outside a hunk.
+  let oldLeft = 0;
+  let newLeft = 0;
   const pad = (value: number | "") => String(value).padStart(4, " ");
   const lines = text.endsWith("\n") ? text.slice(0, -1).split("\n") : text.split("\n");
   return lines.map((line) => {
-    if (line.startsWith("diff --git ")) return { kind: "file", text: line, gutter: "" };
-    if (/^(index |--- |\+\+\+ |new file|deleted file|similarity|rename |old mode|new mode)/.test(line)) {
-      return { kind: "meta", text: line, gutter: "" };
+    if (line.startsWith("diff --git ")) {
+      oldLeft = 0;
+      newLeft = 0;
+      return { kind: "file", text: line, gutter: "" };
     }
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+    if (line.startsWith("\\")) return { kind: "meta", text: line, gutter: "" };
+    const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
     if (hunk) {
       oldLine = Number(hunk[1]);
-      newLine = Number(hunk[2]);
+      oldLeft = Number(hunk[2] ?? 1);
+      newLine = Number(hunk[3]);
+      newLeft = Number(hunk[4] ?? 1);
       return { kind: "hunk", text: line, gutter: "" };
     }
-    if (line.startsWith("+")) return { kind: "add", text: line, gutter: `${pad("")} ${pad(newLine++)}` };
-    if (line.startsWith("-")) return { kind: "del", text: line, gutter: `${pad(oldLine++)} ${pad("")}` };
-    if (oldLine === 0 && newLine === 0) return { kind: "context", text: line, gutter: "" };
+    if (oldLeft <= 0 && newLeft <= 0) {
+      const meta = /^(index |--- |\+\+\+ |new file|deleted file|similarity|rename |old mode|new mode)/.test(line);
+      return { kind: meta ? "meta" : "context", text: line, gutter: "" };
+    }
+    if (line.startsWith("+")) {
+      newLeft -= 1;
+      return { kind: "add", text: line, gutter: `${pad("")} ${pad(newLine++)}` };
+    }
+    if (line.startsWith("-")) {
+      oldLeft -= 1;
+      return { kind: "del", text: line, gutter: `${pad(oldLine++)} ${pad("")}` };
+    }
+    oldLeft -= 1;
+    newLeft -= 1;
     return { kind: "context", text: line, gutter: `${pad(oldLine++)} ${pad(newLine++)}` };
   });
+}
+
+/** Spells out characters that are invisible or reorder text, so a line cannot look like other code. */
+function showHidden(line: string): string {
+  return line.replace(/(?!\t|\r$)[\p{Cc}\p{Cf}\u2028\u2029]/gu, (character) =>
+    `<U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`);
 }
 
 function DiffLines({ text }: { text: string }) {
   const lines = useMemo(() => classifyDiff(text), [text]);
   return (
     <pre className="diff-lines"><code>{lines.map((line, index) => (
-      <span key={index} className={`diff-line diff-${line.kind}`} data-gutter={line.gutter}>{line.text}{"\n"}</span>
+      <span key={index} className={`diff-line diff-${line.kind}`} data-gutter={line.gutter}>{showHidden(line.text)}{"\n"}</span>
     ))}</code></pre>
   );
 }
@@ -128,6 +153,10 @@ function errorCode(error: unknown): string | undefined {
   return error instanceof ApiError ? error.body.code : undefined;
 }
 
+function isClosedReviewCode(code: string | undefined): boolean {
+  return code === "approval_stale" || code === "approval_expired";
+}
+
 function ReviewForRun({ runId }: { runId: string }) {
   const queryClient = useQueryClient();
   const reviewKey = ["run-review", runId] as const;
@@ -137,6 +166,8 @@ function ReviewForRun({ runId }: { runId: string }) {
     queryFn: ({ signal }) => getRunReview(runId, signal),
     retry: false,
     refetchOnMount: "always",
+    // A later visit must not show a cached candidate the service has since closed.
+    gcTime: 0,
   });
   const snapshotQuery = useQuery({
     queryKey: snapshotKey,
@@ -149,7 +180,7 @@ function ReviewForRun({ runId }: { runId: string }) {
   const [now, setNow] = useState(Date.now());
   const [notice, setNotice] = useState("");
   const [showFeedbackError, setShowFeedbackError] = useState(false);
-  const [submittedApprovalId, setSubmittedApprovalId] = useState<string | null>(null);
+  const [recorded, setRecorded] = useState<{ approvalId: string; revision: number } | null>(null);
   const feedbackRef = useRef<HTMLTextAreaElement>(null);
   const pendingSubmission = useRef<{
     approvalId: string;
@@ -167,18 +198,19 @@ function ReviewForRun({ runId }: { runId: string }) {
   const decision = useMutation({
     mutationFn: (input: NonNullable<typeof pendingSubmission.current>) =>
       submitApprovalDecision(input.approvalId, input.decision, input.digest, input.key, input.feedback),
-    onSuccess: async (response) => {
+    onSuccess: async (response, input) => {
       pendingSubmission.current = null;
-      setSubmittedApprovalId(response.approval_id);
-      setNotice(`Decision recorded for revision ${response.revision}.`);
+      setRecorded({ approvalId: input.approvalId, revision: response.revision });
+      setNotice("");
+      // The run has left waiting_approval, so refetching the review would only report it closed.
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: reviewKey }),
         queryClient.invalidateQueries({ queryKey: snapshotKey }),
+        queryClient.invalidateQueries({ queryKey: ["runs"] }),
       ]);
     },
     onError: async (error) => {
       const code = errorCode(error);
-      const stale = code === "approval_stale" || code === "approval_expired" || code === "approval_decision_conflict";
+      const stale = isClosedReviewCode(code) || code === "approval_decision_conflict";
       const retryable = !(error instanceof ApiError) || error.body.retryable;
       if (stale) {
         pendingSubmission.current = null;
@@ -190,6 +222,10 @@ function ReviewForRun({ runId }: { runId: string }) {
       } else if (!retryable) {
         pendingSubmission.current = null;
       }
+      if (error instanceof ApiError && error.status === 401) {
+        // The session ended: let the reads confirm it, which removes the candidate from the page.
+        await queryClient.invalidateQueries({ queryKey: reviewKey });
+      }
     },
   });
 
@@ -199,21 +235,36 @@ function ReviewForRun({ runId }: { runId: string }) {
     ? "Initial candidate"
     : `Revision ${review?.revisions.used} of ${review?.revisions.limit}`;
   const files = useMemo(() => review ? splitDiff(review.diff.text, paths) : [], [paths, review]);
-  useEffect(() => {
-    if (paths.length > 0 && !paths.includes(selectedPath)) setSelectedPath(paths[0]);
-  }, [paths, selectedPath]);
+  const activePath = paths.includes(selectedPath) ? selectedPath : paths[0] ?? "";
+  const reviewDenied = useAccessDenied(reviewQuery);
+  const snapshotDenied = useAccessDenied(snapshotQuery);
+  const denied = reviewDenied || snapshotDenied;
+  const reviewClosed = isClosedReviewCode(errorCode(reviewQuery.error));
+  const reload = () => void Promise.all([reviewQuery.refetch(), snapshotQuery.refetch()]);
 
   if (reviewQuery.isPending || snapshotQuery.isPending) {
     return <main id="main-content" tabIndex={-1} className="page-shell review-page"><h1>Loading review</h1><p role="status">Loading the current review and run state…</p></main>;
   }
-  if (reviewQuery.isError || !review || snapshotQuery.isError || !snapshotQuery.data) {
+  if (!denied && !review && reviewClosed) {
+    return (
+      <main id="main-content" tabIndex={-1} className="page-shell review-page">
+        <h1>This review is closed</h1>
+        <p className="review-notice" role="status">{errorCode(reviewQuery.error) === "approval_expired"
+          ? "The approval window for this candidate has ended."
+          : "The run has moved past this candidate, so it no longer accepts decisions."}</p>
+        {snapshotQuery.data ? <p className="review-current-run" role="status">Latest run state: {formatLabel(snapshotQuery.data.status)} · revision {snapshotQuery.data.revision}</p> : null}
+        <Link className="text-link review-back-link" to={`/runs/${encodeURIComponent(runId)}`}>View the run</Link>
+      </main>
+    );
+  }
+  if (denied || !review || !snapshotQuery.data) {
     return (
       <main id="main-content" tabIndex={-1} className="page-shell review-page">
         <h1>Review unavailable</h1>
         {notice ? <p className="review-notice" role="status">{notice}</p> : null}
         <ErrorDisplay error={reviewQuery.error ?? snapshotQuery.error} title="Could not load the current review" />
         {snapshotQuery.data ? <p className="review-current-run" role="status">Latest run state: {formatLabel(snapshotQuery.data.status)} · revision {snapshotQuery.data.revision}</p> : null}
-        <button className="text-button" type="button" onClick={() => void Promise.all([reviewQuery.refetch(), snapshotQuery.refetch()])}>Retry loading review</button>
+        <button className="text-button" type="button" onClick={reload}>Retry loading review</button>
         <Link className="text-link review-back-link" to={`/runs/${encodeURIComponent(runId)}`}>Return to run</Link>
       </main>
     );
@@ -223,10 +274,12 @@ function ReviewForRun({ runId }: { runId: string }) {
   const expired = !Number.isFinite(approvalExpiry) || now >= approvalExpiry || review.approval.status === "expired";
   const terminal = terminalStatuses.has(snapshotQuery.data.status);
   const stale = snapshotQuery.data.revision !== review.revision || snapshotQuery.data.status !== "waiting_approval";
-  const canDecide = review.decision_eligible && review.approval.status === "pending" && !expired && !terminal && !stale && submittedApprovalId !== review.approval.approval_id;
+  const decided = recorded?.approvalId === review.approval.approval_id;
+  const canDecide = review.decision_eligible && review.approval.status === "pending" && !expired && !terminal && !stale && !reviewClosed && !decided;
+  const refreshError = (reviewClosed ? null : reviewQuery.error) ?? snapshotQuery.error;
   const feedbackBytes = new TextEncoder().encode(feedback).byteLength;
   const feedbackInvalid = feedbackBytes > FEEDBACK_LIMIT_BYTES;
-  const outputForFile = files.find((file) => file.path === selectedPath)?.text ?? review.diff.text;
+  const outputForFile = paths.length === 0 ? review.diff.text : files.find((file) => file.path === activePath)?.text ?? "";
   const retryableFailure = decision.isError && pendingSubmission.current !== null;
 
   function submit(action: ApprovalDecision): void {
@@ -255,9 +308,11 @@ function ReviewForRun({ runId }: { runId: string }) {
   }
 
   let blockedMessage = "";
-  if (expired) blockedMessage = "This approval has expired. Refresh the run to see its latest state.";
-  else if (stale) blockedMessage = "This review no longer matches the current run revision. Refreshing the page will load the latest candidate.";
+  if (decided) blockedMessage = "";
   else if (terminal) blockedMessage = `The run is ${formatLabel(snapshotQuery.data.status).toLowerCase()} and no longer accepts review decisions.`;
+  else if (reviewClosed) blockedMessage = `This review is closed. Latest run state: ${formatLabel(snapshotQuery.data.status)}.`;
+  else if (expired) blockedMessage = "This approval has expired. Refresh the run to see its latest state.";
+  else if (stale) blockedMessage = "This review no longer matches the current run revision. Refreshing the page will load the latest candidate.";
   else if (review.approval.status !== "pending") blockedMessage = `This approval is ${formatLabel(review.approval.status).toLowerCase()}.`;
   else if (!review.decision_eligible) blockedMessage = "A decision is not available for the current run state.";
 
@@ -278,6 +333,12 @@ function ReviewForRun({ runId }: { runId: string }) {
         </div>
       </div>
       <p className="review-run-line"><span>Run</span><code>{review.run_id}</code><span>Current state</span><strong>{formatLabel(snapshotQuery.data.status)}</strong></p>
+      {refreshError ? (
+        <>
+          <ErrorDisplay error={refreshError} title="Could not refresh this review" />
+          <button className="text-button retry-button" type="button" onClick={reload}>Retry refreshing review</button>
+        </>
+      ) : null}
 
       <section className="review-section" aria-labelledby="diff-heading">
         <div className="review-section-heading"><div><h2 id="diff-heading">Files and diff</h2></div><span className="review-count">{paths.length} {paths.length === 1 ? "file" : "files"}</span></div>
@@ -285,13 +346,17 @@ function ReviewForRun({ runId }: { runId: string }) {
         <div className="review-diff-layout">
           <nav className="review-file-nav" aria-label="Changed files">
             {paths.length === 0 ? <p className="review-muted">No changed paths are listed.</p> : paths.map((path) => (
-              <button key={path} type="button" className={`review-file-button${selectedPath === path ? " is-selected" : ""}`} aria-pressed={selectedPath === path} onClick={() => setSelectedPath(path)}>
-                <span className="review-file-mark" aria-hidden="true">{selectedPath === path ? "•" : ""}</span><code>{path}</code>
+              <button key={path} type="button" className={`review-file-button${activePath === path ? " is-selected" : ""}`} aria-pressed={activePath === path} onClick={() => setSelectedPath(path)}>
+                <span className="review-file-mark" aria-hidden="true">{activePath === path ? "•" : ""}</span><code>{path}</code>
               </button>
             ))}
           </nav>
-          <div className="review-diff-view" role="region" aria-label={selectedPath ? `Diff for ${selectedPath}` : "Candidate diff"} tabIndex={0}>
-            {outputForFile ? <DiffLines text={outputForFile} /> : <p className="review-muted">No diff text is available.</p>}
+          <div className="review-diff-view" role="region" aria-label={activePath ? `Diff for ${activePath}` : "Candidate diff"} tabIndex={0}>
+            {outputForFile ? <DiffLines text={outputForFile} /> : (
+              <p className="review-muted">{!activePath ? "No diff text is available."
+                : review.diff.truncated ? "This file's diff was left out because the diff was shortened."
+                : "No diff text is available for this file."}</p>
+            )}
           </div>
         </div>
       </section>
@@ -328,9 +393,10 @@ function ReviewForRun({ runId }: { runId: string }) {
       </section>
 
       <section className="review-decision-section" aria-labelledby="decision-heading">
-        <div className="review-section-heading"><div><h2 id="decision-heading">Choose what happens next</h2></div><span className={`run-status ${canDecide ? "run-status-waiting" : "run-status-negative"}`}>{canDecide ? "Decision available" : "Decision unavailable"}</span></div>
+        <div className="review-section-heading"><div><h2 id="decision-heading">Choose what happens next</h2></div><span className={`run-status ${decided ? "run-status-positive" : canDecide ? "run-status-waiting" : "run-status-negative"}`}>{decided ? "Decision recorded" : canDecide ? "Decision available" : "Decision unavailable"}</span></div>
         {blockedMessage ? <p className="review-blocked" role="status">{blockedMessage}</p> : null}
         {notice ? <p className="review-notice" role="status" aria-live="polite">{notice}</p> : null}
+        {decided ? <p className="review-notice" role="status" aria-live="polite">Decision recorded for revision {recorded.revision}. <Link to={`/runs/${encodeURIComponent(runId)}`}>View the run</Link></p> : null}
         {decision.isError ? (
           <div className="review-mutation-error" role="alert">
             <ErrorDisplay error={decision.error} title="Decision was not confirmed" />

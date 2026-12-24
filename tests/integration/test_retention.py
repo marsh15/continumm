@@ -9,6 +9,7 @@ import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -21,6 +22,7 @@ from continuum_api.app import create_app
 from continuum_api.runtime.persistence import EventActor, Principal, RuntimeRepository
 from continuum_api.runtime.retention import (
     DeleteOutcome,
+    RetentionError,
     RetentionService,
 )
 
@@ -717,3 +719,148 @@ def test_work_deadline_stops_execution_without_erasing_terminal_history(
         assert snapshot is not None and snapshot.status is RunStatus.EXPIRED
         assert snapshot.content_expires_at > snapshot.deadline_at
         assert repository.list_events(run)[0].payload == {"body": "retained terminal history"}
+
+
+def _actionable(store: T40Database) -> bool:
+    with store.admin_engine.connect() as connection:
+        return bool(
+            connection.execute(
+                text("SELECT wake_private.has_actionable_work(CAST(NULL AS bigint))")
+            ).scalar_one()
+        )
+
+
+def test_overdue_run_and_approval_expire_without_an_operator_or_content_erasure(
+    t40_database: T40Database,
+) -> None:
+    from continuum_api.runtime.persistence import RunStatus
+
+    store = t40_database
+    # An account may hold one active run, so each case has its own owner.
+    overdue_owner, waiting_owner, published_owner = (_active_owner(store) for _ in range(3))
+    overdue = _create_run_with_event(store, overdue_owner, "overdue task")
+    waiting = _create_run_with_event(store, waiting_owner, "waiting task")
+    published = _create_run_with_event(store, published_owner, "published task")
+    with store.runtime_engine.begin() as connection:
+        repository = RuntimeRepository(connection, overdue_owner)
+        step = repository.create_step(overdue, "agent-turn:0", "agent_turn")
+        repository.create_job(overdue, step)
+    assert _actionable(store)
+    with store.admin_engine.begin() as connection:
+        connection.execute(text("SET LOCAL session_replication_role = replica"))
+        connection.execute(
+            text(
+                "UPDATE runtime_private.runs SET created_at=clock_timestamp()-interval '2 days', "
+                "deadline_at=clock_timestamp()-interval '1 second' WHERE run_id=:run"
+            ),
+            {"run": overdue},
+        )
+        for owner, run, run_status, approval_status in (
+            (waiting_owner, waiting, "waiting_approval", "pending"),
+            (published_owner, published, "succeeded", "approved"),
+        ):
+            connection.execute(
+                text("UPDATE runtime_private.runs SET status=:status WHERE run_id=:run"),
+                {"status": run_status, "run": run},
+            )
+            _insert_expired_approval(connection, owner, run, approval_status)
+    assert _actionable(store)
+
+    assert RetentionService.expire_due_work(store.runtime_engine, limit=10) == 2
+
+    assert not _actionable(store)
+    assert RetentionService.expire_due_work(store.runtime_engine, limit=10) == 0
+    statuses: dict[UUID, RunStatus] = {}
+    approvals: dict[UUID, str] = {}
+    for owner, run in (
+        (overdue_owner, overdue),
+        (waiting_owner, waiting),
+        (published_owner, published),
+    ):
+        with store.runtime_engine.begin() as connection:
+            repository = RuntimeRepository(connection, owner)
+            snapshot = repository.get_run(run)
+            assert snapshot is not None
+            statuses[run] = snapshot.status
+            assert repository.list_events(run)[0].payload["body"]
+            approvals.update(
+                connection.execute(
+                    text(
+                        "SELECT run_id, status FROM runtime_private.approvals WHERE owner_id=:owner"
+                    ),
+                    {"owner": owner.account_id},
+                )
+                .tuples()
+                .all()
+            )
+        assert _scrubbed_runs(store, owner) == set()
+    assert statuses == {
+        overdue: RunStatus.EXPIRED,
+        waiting: RunStatus.EXPIRED,
+        published: RunStatus.SUCCEEDED,
+    }
+    # The approval a finished run was published under stays as it was decided.
+    assert approvals == {waiting: "expired", published: "approved"}
+
+
+def test_one_owner_that_cannot_expire_does_not_hold_up_the_others(
+    t40_database: T40Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from continuum_api.runtime.persistence import RunStatus
+
+    store = t40_database
+    broken_owner, healthy_owner = _active_owner(store), _active_owner(store)
+    broken = _create_run_with_event(store, broken_owner, "broken")
+    healthy = _create_run_with_event(store, healthy_owner, "healthy")
+    with store.admin_engine.begin() as connection:
+        connection.execute(text("SET LOCAL session_replication_role = replica"))
+        for run, hours in ((broken, 2), (healthy, 1)):
+            connection.execute(
+                text(
+                    "UPDATE runtime_private.runs SET created_at=clock_timestamp()"
+                    "-interval '2 days', deadline_at=clock_timestamp()"
+                    "-make_interval(hours => :hours) WHERE run_id=:run"
+                ),
+                {"run": run, "hours": hours},
+            )
+    expire_due = RetentionService.expire_due
+
+    def fail_for_one_owner(service: RetentionService, **options: Any) -> int:
+        if service._principal == broken_owner:
+            raise RetentionError("retention_storage_unavailable")
+        return expire_due(service, **options)
+
+    monkeypatch.setattr(RetentionService, "expire_due", fail_for_one_owner)
+
+    assert RetentionService.expire_due_work(store.runtime_engine, limit=10) == 1
+
+    with store.runtime_engine.begin() as connection:
+        snapshot = RuntimeRepository(connection, healthy_owner).get_run(healthy)
+    assert snapshot is not None and snapshot.status is RunStatus.EXPIRED
+
+
+def _insert_expired_approval(
+    connection: Connection, principal: Principal, run: UUID, status: str
+) -> None:
+    decided = status == "approved"
+    connection.execute(
+        text(
+            "INSERT INTO runtime_private.approvals (approval_id,owner_id,run_id,revision,"
+            "candidate_artifact_id,evidence_result_id,manifest,manifest_sha256,status,"
+            "decision_actor_id,decided_at,created_at,expires_at) VALUES (:id,:owner,:run,0,"
+            ":artifact,:result,'{}'::jsonb,:digest,:status,:actor,"
+            "CASE WHEN :decided THEN clock_timestamp()-interval '1 hour' END,"
+            "clock_timestamp()-interval '2 hours',clock_timestamp()-interval '1 second')"
+        ),
+        {
+            "id": uuid4(),
+            "owner": principal.account_id,
+            "run": run,
+            "artifact": uuid4(),
+            "result": uuid4(),
+            "digest": secrets.token_bytes(32),
+            "status": status,
+            "actor": principal.account_id if decided else None,
+            "decided": decided,
+        },
+    )

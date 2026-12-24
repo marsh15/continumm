@@ -38,6 +38,8 @@ not configured for this run. Client/pool cleanup also runs on construction failu
 and cancellation.
 
 The existing limits remain 1–100 started jobs and at most 300 seconds per drain.
+Use `--max-seconds 300` for full workflows. After its first job, the runner does
+not start a candidate validation with less than 180 seconds left.
 A limit receipt does not establish completion. Inspect authoritative run/effect
 state before resuming the same run, and supply a real owner decision at review
 waits. A cancelled or timed-out activity may leave a managed allocation pending
@@ -83,6 +85,24 @@ async callables registered by server code. The runner maintains the lease while
 awaiting a handler and cancels on heartbeat failure. An accepted result committed
 just before heartbeat rejection remains authoritative. Limits and cancellation
 are cooperative; handlers must retain their own I/O limits and fenced writes.
+
+### When a handler fails
+
+The runner records the failure against the current lease before it re-raises, so
+a run never waits for a lease to expire to learn that its work failed.
+
+| Failure | Result |
+| --- | --- |
+| Replay-safe work, including the first source download, whose cause may pass | Retry after 60 seconds, then 300 seconds; the run fails after three attempts |
+| Sandbox slot or earlier allocation unresolved | Retry after 300 seconds |
+| Budget or context limit, unchanged candidate, base branch moved before approval | The run fails at once |
+| Work that may have reached GitHub (`attention_on_unknown`) | The run stops in `needs_attention` |
+| A publication read that fails before a write is granted | Retry as above; after three attempts the run stops in `needs_attention`, because an approval exists |
+
+The event carries a `reason_code` from a fixed public list in
+[`activity_failures.py`](../src/continuum_api/runtime/activity_failures.py). The
+API shows only those codes; any other code stays in the stored event for
+operators. Error text is never stored.
 
 Each publication activity invokes one bounded T31 branch slice. A pending slice
 commits one replay-safe continuation with the same approval binding and a stable

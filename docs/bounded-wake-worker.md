@@ -1,10 +1,10 @@
 # Bounded wake worker
 
-The API can now start a bounded background drain after its authenticated wake
+The API can start a bounded background drain after its authenticated wake
 receipt commits. `CONTINUUM_ENABLE_WAKE_WORKER=0` remains the default in both
 `.env.example` and the Render Blueprint. No hosted execution is claimed.
 
-Apply migrations through `20261222_34` with the separate migration identity. Provision
+Apply migrations through `20261223_35` with the separate migration identity. Provision
 `continuum_wake_worker` as a LOGIN NOINHERIT with its own password and no role memberships;
 its connection goes only in `CONTINUUM_WAKE_WORKER_DATABASE_URL`. The migration
 uses the NOLOGIN NOINHERIT `continuum_wake_worker_owner` for narrow SECURITY DEFINER
@@ -30,8 +30,15 @@ A replacement worker can adopt an expired lease; the old token cannot consume
 or finish work.
 
 One default drain processes at most five inbox deliveries and two runs, with
-at most two jobs per run and a 60-second outer deadline. It performs no idle
-keepalive loop. Inbox parsing accepts only strict public issue-comment events;
+at most two jobs per run and a 300-second outer deadline, which is long enough
+for a full candidate validation. It starts another run only while 180 seconds
+remain, and a validation that would not fit is left for the next drain. It
+performs no idle keepalive loop.
+
+Each drain first expires overdue runs and approvals and closes unprocessed
+deliveries past their deadline, 20 of each at most. Overdue runs therefore end,
+and free their account and admission seat, without an operator. Expiry erases no
+content; [retention](retention.md) does that later. Inbox parsing accepts only strict public issue-comment events;
 normal owner, repository, command, credential, quota and approval controls still
 apply. A persisted command result precedes consumption, including a durable
 command rejection. A failed inbox or workflow callback leaves the drain partial.
@@ -49,7 +56,8 @@ watermark covers the actionable queue snapshot. Future-dated jobs wait for a
 later due tick.
 
 The existing five-minute database dispatcher now considers due workflow jobs
-and expired leases as well as inbox deliveries. Capacity holds and persistent
+expired leases, and overdue runs and approvals as well as inbox deliveries. Jobs
+of an overdue run no longer count as work, because they can never start. Capacity holds and persistent
 backoff still apply. New work after a completed wake receives a new wake ID.
 Shutdown cancels retained tasks and awaits bounded cleanup; abrupt process death
 relies on persisted leases and the next due dispatch.

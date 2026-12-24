@@ -306,8 +306,9 @@ def test_publishes_frozen_candidate_and_replays_exact_branch_without_writes(
         assert remote.create_ref_calls == 1
 
         remote.fail_ref_reads = 1
-        uncertain_read = _publish(service, lease, scenario)
-        assert uncertain_read.status == "unknown"
+        # The branch is confirmed, so a failed read is repeatable and changes nothing.
+        with pytest.raises(GitHubBranchPublicationError, match="github_publication_unavailable"):
+            _publish(service, lease, scenario)
         assert remote.mutations == writes_before_replay
         retry_after_read = _publish(service, lease, scenario)
         assert retry_after_read.status == "published"
@@ -435,11 +436,21 @@ def test_failed_base_read_never_strands_an_unsent_operation(
         remote.fail_current_calls = {2}
         with pytest.raises(GitHubBranchPublicationError):
             _publish(service, lease, scenario)
+        # Reading the branch before it is created may fail as well.
+        remote.fail_ref_reads = 1
         result = None
+        read_failures = 0
         for _ in range(64):
-            result = _publish(service, lease, scenario)
+            try:
+                result = _publish(service, lease, scenario)
+            except GitHubBranchPublicationError as error:
+                assert error.code == "github_publication_unavailable"
+                assert remote.create_ref_calls == 0
+                read_failures += 1
+                continue
             if result.status != "pending":
                 break
+        assert read_failures == 1
         assert result is not None
         assert result.status == "published"
         manifest = _read_approval(t22_database, scenario)["manifest"]

@@ -125,6 +125,7 @@ def test_resource_callbacks_check_app_identity_and_close_run_resources(monkeypat
         github_command_execution,
         github_commands,
         provider_credentials,
+        retention,
         scheduler,
         transitions,
         workflow_resources,
@@ -149,12 +150,13 @@ def test_resource_callbacks_check_app_identity_and_close_run_resources(monkeypat
     captured: dict[str, object] = {}
 
     class Worker:
-        def __init__(self, store, process_inbox, run_workflow, *, publish_status):
+        def __init__(self, store, process_inbox, run_workflow, *, publish_status, expire_overdue):
             captured.update(
                 store=store,
                 process_inbox=process_inbox,
                 run_workflow=run_workflow,
                 publish_status=publish_status,
+                expire_overdue=expire_overdue,
             )
 
     owner_id, run_id = uuid4(), uuid4()
@@ -256,8 +258,25 @@ def test_resource_callbacks_check_app_identity_and_close_run_resources(monkeypat
         supabase_bucket="private",
     )
 
+    housekeeping: list[tuple[str, object, int]] = []
+    for name in ("expire_due_work", "close_expired_deliveries"):
+        monkeypatch.setattr(
+            retention.RetentionService,
+            name,
+            staticmethod(
+                lambda engine, *, limit, name=name: housekeeping.append((name, engine, limit))
+            ),
+        )
+
     built = asyncio.run(resources.build_wake_worker_resources(settings))
     process_inbox = captured["process_inbox"]
+    asyncio.run(captured["expire_overdue"]())
+    runtime_engine = housekeeping[0][1]
+    assert isinstance(runtime_engine, Engine)
+    assert housekeeping == [
+        ("expire_due_work", runtime_engine, 20),
+        ("close_expired_deliveries", runtime_engine, 20),
+    ]
     run_workflow = captured["run_workflow"]
 
     async def exercise_callbacks() -> None:

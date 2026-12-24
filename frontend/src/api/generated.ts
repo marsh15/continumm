@@ -791,6 +791,8 @@ export interface components {
             job_id?: string | null;
             /** Next Job Id */
             next_job_id?: string | null;
+            /** Reason Code */
+            reason_code?: ("agent_request_limit" | "agent_input_budget_exceeded" | "agent_output_budget_exceeded" | "agent_model_budget_exceeded" | "agent_context_size_limit" | "agent_context_continuation_limit" | "candidate_unchanged" | "approval_base_branch_moved" | "workspace_prior_allocation_unresolved" | "sandbox_slot_unavailable") | null;
             /** Replay Policy */
             replay_policy?: ("replay_safe" | "attention_on_unknown") | null;
             /** Retry At */

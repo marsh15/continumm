@@ -20,6 +20,7 @@ import tomllib
 import unicodedata
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from itertools import chain
 from typing import Literal
 
 from continuum_api.artifacts.archives import (
@@ -777,6 +778,15 @@ def apply_text_edits(
     return PatchCandidate(candidate, base_tree_sha256, changed_paths, tuple(preimages))
 
 
+def _diff_lines(value: str) -> list[str]:
+    """Split on LF only, so other line separators stay inside their diff line."""
+    *complete, last = value.split("\n")
+    lines = [f"{line}\n" for line in complete]
+    if last:
+        lines.append(last)
+    return lines
+
+
 def diff_sources(
     base: SourceSnapshot,
     current: SourceSnapshot,
@@ -838,8 +848,8 @@ def diff_sources(
         line_count += before_count + after_count
         if line_count > MAX_DIFF_LINE_COUNT:
             raise SourceToolError("source_tool_diff_input_limit")
-        before_lines = before_text.splitlines(keepends=True)
-        after_lines = after_text.splitlines(keepends=True)
+        before_lines = _diff_lines(before_text)
+        after_lines = _diff_lines(after_text)
         # unified_diff uses SequenceMatcher's bounded autojunk heuristic; input
         # bytes and line counts are capped above to keep worst-case work finite.
         diff_lines = difflib.unified_diff(
@@ -849,7 +859,14 @@ def diff_sources(
             tofile=f"b/{changed_path}" if after_file is not None else "/dev/null",
             n=context_lines,
         )
-        for line in diff_lines:
+        header = f"diff --git a/{changed_path} b/{changed_path}\n"
+        if before_file is None:
+            header += "new file\n"
+        elif after_file is None:
+            header += "deleted file\n"
+        for line in chain((header,), diff_lines):
+            if not line.endswith("\n"):
+                line += "\n\\ No newline at end of file\n"
             encoded = line.encode("utf-8")
             remaining = MAX_TOOL_OUTPUT_BYTES - len(output)
             if len(encoded) > remaining:

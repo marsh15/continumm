@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router";
 import { App } from "./App";
@@ -14,13 +14,14 @@ function renderApp(path = "/") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0, refetchInterval: false } },
   });
-  return render(
+  const result = render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[path]}>
         <App />
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { ...result, queryClient };
 }
 
 describe("service status screen", () => {
@@ -146,6 +147,26 @@ describe("session controls", () => {
     renderApp("/");
     const link = await screen.findByRole("link", { name: "Sign in with GitHub" });
     expect(link).toHaveAttribute("href", "/api/v1/auth/github/start");
+  });
+
+  it("offers sign-in again when the session ends while the console is open", async () => {
+    let signedIn = true;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === "/api/v1/auth/session") {
+        return signedIn
+          ? jsonResponse({ user_id: "account-id", github_user_id: 42, login: "octocat", expires_at: "2026-12-01T00:00:00Z" })
+          : jsonResponse({ code: "authentication_required", message: "Sign in", retryable: false, request_id: "r" }, 401);
+      }
+      return jsonResponse({ status: "ok", checks: null });
+    }));
+    const { queryClient } = renderApp("/");
+    expect(await screen.findByText("octocat")).toBeInTheDocument();
+
+    signedIn = false;
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ["session"] }); });
+
+    expect(await screen.findByRole("link", { name: "Sign in with GitHub" })).toBeInTheDocument();
+    expect(screen.queryByText("octocat")).not.toBeInTheDocument();
   });
 
   it("announces a sign-out failure and lets the signed-in user retry", async () => {

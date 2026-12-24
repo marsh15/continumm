@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Route, Routes, useLocation } from "react-router";
 import React, { useEffect, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { getLiveness, getReadiness, getSession, githubSignInPath, logout } from "./api/client";
-import { AccountPage, sessionKey } from "./components/AccountPage";
+import { getLiveness, getReadiness, githubSignInPath, logout } from "./api/client";
+import { AccountPage, fetchSession, sessionKey } from "./components/AccountPage";
 import { RunsPage } from "./components/RunsPage";
 import { RunDetailPage } from "./components/RunDetailPage";
 import { ReviewPage } from "./components/ReviewPage";
@@ -73,7 +73,7 @@ function StatusPage() {
 
 function SessionControls() {
   const queryClient = useQueryClient();
-  const session = useQuery({ queryKey: sessionKey, queryFn: ({ signal }) => getSession(signal), retry: false, staleTime: 60_000 });
+  const session = useQuery({ queryKey: sessionKey, queryFn: ({ signal }) => fetchSession(signal), retry: false, staleTime: 60_000 });
   const signOut = useMutation({
     mutationFn: logout,
     onSuccess: () => {

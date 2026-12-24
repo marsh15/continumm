@@ -29,6 +29,23 @@ from continuum_api.runtime.leases import ExecutionLease, LeaseLost
 MAX_MUTATIONS_PER_SLICE = 16
 MAX_GIT_OBJECTS = 20_000
 
+# Reads that failed before any dispatch grant. The ledger still holds every
+# operation as "prepared", so running the same step again cannot write twice.
+RETRYABLE_READ_CODES = frozenset(
+    {
+        "approval_candidate_unavailable",
+        "github_api_request_failed",
+        "github_api_unavailable",
+        "github_authorization_timeout",
+        "github_publication_candidate_unavailable",
+        "github_publication_request_failed",
+        "github_publication_rights_unavailable",
+        "github_publication_timeout",
+        "github_publication_unavailable",
+        "repository_authorization_pending",
+    }
+)
+
 
 class GitHubBranchPublicationError(RuntimeError):
     """Sanitized failure from trusted branch publication orchestration."""
@@ -275,6 +292,9 @@ class GitHubBranchPublicationService:
                     expected_name=manifest["repository"]["name"],
                 )
             except Exception:
+                if receipt.status == "confirmed":
+                    # The write is settled; only this read has to be repeated.
+                    raise GitHubBranchPublicationError("github_publication_unavailable") from None
                 return PublicationReceipt(
                     snapshot.approval_id,
                     snapshot.run_id,
@@ -515,6 +535,9 @@ class GitHubBranchPublicationService:
                 expected_name=manifest["repository"]["name"],
             )
         except Exception:
+            if receipt.status in {"prepared", "confirmed"}:
+                # Nothing is in flight, so the same step can run again.
+                raise GitHubBranchPublicationError("github_publication_unavailable") from None
             return "unknown"
         if observed == commit_sha:
             if receipt.status == "confirmed":

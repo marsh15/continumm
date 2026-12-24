@@ -6,7 +6,7 @@ it does not add a second remote create path. Worker execution and public
 admission remain disabled by default. Hosted delivery has not been qualified.
 
 After inbox processing and workflow execution, a wake attempts at most three
-status items within the existing 60-second outer deadline. Comment failures
+status items within the worker's outer deadline. Comment failures
 leave committed workflow progress intact. SQL records each attempt and its
 15-minute retry cooldown before any network request. A target receives at most
 three automatic attempts, including lookup failures and interrupted attempts.

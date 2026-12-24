@@ -49,6 +49,7 @@ from continuum_api.runtime.persistence import (
     RuntimeRepository,
 )
 from continuum_api.runtime.provider_credentials import CredentialService
+from continuum_api.runtime.retention import RetentionService
 from continuum_api.runtime.source_preparation import SourcePreparationActivityHandler
 from continuum_api.runtime.transitions import TransitionService
 from continuum_api.runtime.trusted_tool_policy import PersistedToolPolicyContextResolver
@@ -232,6 +233,19 @@ def test_workflow_registry_runs_admission_turn_and_patched_tool_with_fake_provid
     try:
         receipt_run = asyncio.run(runner.run_admitted(run_id, max_jobs=3, max_seconds=60))
         assert receipt_run.jobs_started == 3
+        with t22_database.runtime_engine.begin() as connection:
+            RuntimeRepository(connection, principal)
+            RetentionService._queue_external_cleanup(
+                connection, principal.account_id, "run", run_id
+            )
+            provider_copies = connection.execute(
+                text(
+                    "SELECT provider, reference_id FROM runtime_private.retention_cleanup_items "
+                    "WHERE owner_id=:owner AND sink='provider'"
+                ),
+                {"owner": principal.account_id},
+            ).all()
+        assert provider_copies == [("openai", "resp_workflow_patch")]
         assert receipt_run.stop_reason.value == "job_limit"
         assert len(sent) == 1
         assert sent[0]["tools"][0]["name"] == "list_files"

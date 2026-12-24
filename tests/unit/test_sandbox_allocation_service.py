@@ -16,6 +16,7 @@ import pytest
 from continuum_api.runtime.leases import ExecutionLease, LeaseLost
 from continuum_api.runtime.persistence import Principal
 from continuum_api.runtime.sandbox_allocations import (
+    ActiveSandboxSlot,
     AllocationReservation,
     SandboxAllocationError,
 )
@@ -52,6 +53,15 @@ class _FakeStore:
         self.authorize_continue = authorize_continue
         self.authorize_error = authorize_error
         self.calls: list[tuple[Any, ...]] = []
+        self.slot_orphaned: bool | None = None
+
+    def active_slot(self, principal: Principal) -> ActiveSandboxSlot | None:
+        self.calls.append(("active_slot", principal))
+        if self.slot_orphaned is None or self.reservation.status == "stopped":
+            return None
+        return ActiveSandboxSlot(
+            self.reservation.allocation_id, self.reservation.owner_id, self.slot_orphaned
+        )
 
     def reserve(self, *args: Any) -> AllocationReservation:
         self.calls.append(("reserve", *args))
@@ -834,5 +844,42 @@ def test_require_new_creates_once_and_refuses_replay() -> None:
             await service.create(principal, lease, "hidden:fresh", 120, require_new=True)
         assert len(provider.create_calls) == 1
         assert provider.observe_calls == []
+
+    asyncio.run(scenario())
+
+
+def test_slot_left_by_an_interrupted_worker_is_stopped_under_its_own_owner() -> None:
+    async def scenario() -> None:
+        reservation = _reservation(status="running", is_new=False, provider_session_id="session-1")
+        store = _FakeStore(reservation=reservation)
+        store.slot_orphaned = True
+        allocation = _FakeAllocation(reservation.provider_name, "session-1")
+        service = _service(store, _FakeProvider(observed=allocation))
+        principal, _lease = _principal_lease()
+
+        await service.ensure_slot_available(principal)
+
+        assert allocation.stop_calls == 1
+        stops = [call for call in store.calls if call[0] == "authorize_stop"]
+        assert [call[1] for call in stops] == [Principal(reservation.owner_id)]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("orphaned", [False, True])
+def test_slot_that_stays_in_use_is_reported_and_never_stopped_blindly(orphaned: bool) -> None:
+    async def scenario() -> None:
+        reservation = _reservation(status="running", is_new=False, provider_session_id="session-1")
+        store = _FakeStore(reservation=reservation)
+        store.slot_orphaned = orphaned
+        # The provider no longer reports the recorded session, so a stop is unproven.
+        service = _service(store, _FakeProvider(observed=None))
+        principal, _lease = _principal_lease()
+
+        with pytest.raises(SandboxAllocationServiceError) as busy:
+            await service.ensure_slot_available(principal)
+
+        assert busy.value.code == "sandbox_slot_unavailable"
+        assert not [call for call in store.calls if call[0] == "authorize_stop"]
 
     asyncio.run(scenario())

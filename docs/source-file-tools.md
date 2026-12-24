@@ -20,7 +20,9 @@ repository text. Control-plane credentials are never supplied to these tools.
 Patch operations use exact preimages and construct a new candidate atomically.
 A conflict or rejected edit cannot partially modify source. Candidates remain
 bounded by the canonical archive limits and preserve untouched bytes and modes.
-Diffs and reads produce bounded text; search is literal rather than a supplied
+Diffs use the unified format with a `diff --git` header per file, new and deleted
+file lines, and the standard marker for a missing final newline. Diffs and reads
+produce bounded text; search is literal rather than a supplied
 regular expression.
 
 | Operation | Bound |

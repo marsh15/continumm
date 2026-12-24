@@ -52,10 +52,10 @@ flow is implemented.
 The protocol fixture is offline and uses synthetic response objects. It does
 not establish live-provider behavior, successful key authorization, or an
 end-to-end real task. No paid OpenAI request was run for this implementation.
-`make eval-live PROVIDER=openai` currently fails closed with
-`live_evaluation_harness_unavailable`; no provider request is sent. The
-controlled admitted-run harness must be implemented before this command can
-perform a live task, and it must not run as part of CI.
+`make eval-live PROVIDER=openai` drives an admitted run through the real
+provider, but refuses to dispatch until the account, run IDs, spend flags, and
+hidden suites are all supplied. See [evaluation](evaluation.md). No paid run has
+been recorded, and it must not run as part of CI.
 
 ## SDK/API references
 

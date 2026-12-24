@@ -217,6 +217,29 @@ describe("saved provider keys", () => {
     expect(calls.some((call) => call.method === "DELETE" && call.url.endsWith("11111111-2222-3333-4444-555555555555"))).toBe(true);
   });
 
+  it("does not claim there are no saved keys while they load or after loading fails", async () => {
+    const user = userEvent.setup();
+    let release: (response: Response) => void = () => {};
+    let attempts = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) !== "/api/v1/credentials") return json({ repositories: [] });
+      attempts += 1;
+      return attempts === 1 ? new Promise<Response>((resolve) => { release = resolve; }) : json({ credentials: [] });
+    }));
+    renderPage();
+    const section = within(await screen.findByRole("region", { name: "Saved API keys" }));
+
+    expect(section.getByText("Loading saved keys…")).toBeInTheDocument();
+    expect(section.queryByText("No saved keys yet.")).not.toBeInTheDocument();
+
+    release(json({ code: "credential_storage_unavailable", message: "Unavailable", retryable: true, request_id: "test" }, 503));
+    expect(await section.findByText("Saved keys could not be loaded.")).toBeInTheDocument();
+    expect(section.queryByText("No saved keys yet.")).not.toBeInTheDocument();
+
+    await user.click(section.getByRole("button", { name: "Retry loading keys" }));
+    expect(await section.findByText("No saved keys yet.")).toBeInTheDocument();
+  });
+
   it("links sign-in to the API login route when unauthenticated", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ code: "authentication_required", message: "Sign in", retryable: false, request_id: "r" }, 401)));
     renderPage();

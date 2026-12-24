@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol, cast
 from uuid import UUID
@@ -72,6 +72,7 @@ class CandidateValidationActivityHandler:
         *,
         hidden_checks: ManagedHiddenCheckService | None = None,
         hidden_check_selector: HiddenCheckSelector | None = None,
+        ensure_sandbox_slot: Callable[[Principal], Awaitable[None]] | None = None,
     ) -> None:
         if (hidden_checks is None) != (hidden_check_selector is None):
             raise ValueError("candidate_validation_hidden_dependencies_unpaired")
@@ -83,6 +84,7 @@ class CandidateValidationActivityHandler:
         self._transitions = transitions
         self._hidden_checks = hidden_checks
         self._hidden_check_selector = hidden_check_selector
+        self._ensure_sandbox_slot = ensure_sandbox_slot
 
     async def __call__(self, lease: ExecutionLease) -> Any:
         revision = await asyncio.to_thread(self._assert_current_candidate_step, lease)
@@ -102,6 +104,10 @@ class CandidateValidationActivityHandler:
             await asyncio.to_thread(self._assert_current_candidate_step, lease, revision)
             await asyncio.to_thread(self._assert_persisted_artifact_binding, lease, inputs)
 
+        if self._ensure_sandbox_slot is not None:
+            # A busy slot is a wait, not a validation result: raising here lets
+            # the runner try again later instead of recording a failed setup.
+            await self._ensure_sandbox_slot(self._principal)
         evidence = await self._validation.run(
             self._principal,
             lease,

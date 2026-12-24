@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -97,7 +98,7 @@ def test_production_secret_values_have_masked_representations() -> None:
     assert "very-private-encryption-key" not in repr(settings)
 
 
-def test_startup_reports_missing_settings_without_printing_secret_values() -> None:
+def test_startup_reports_missing_settings_without_printing_secret_values(tmp_path: Path) -> None:
     secret = "startup-secret-sentinel"
     environment = {
         "PATH": os.environ.get("PATH", ""),
@@ -110,6 +111,8 @@ def test_startup_reports_missing_settings_without_printing_secret_values() -> No
         [sys.executable, "-m", "continuum_api"],
         capture_output=True,
         check=False,
+        # A developer's .env in the checkout must not supply the missing settings.
+        cwd=tmp_path,
         env=environment,
         text=True,
         timeout=10,

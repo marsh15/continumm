@@ -180,6 +180,70 @@ def test_lost_heartbeat_fails_if_cancelled_handler_returns_without_commit() -> N
         asyncio.run(runner.run_admitted(run_id, max_jobs=1, max_seconds=1))
 
 
+def test_validation_is_not_started_with_only_the_tail_of_a_drain() -> None:
+    run_id = uuid4()
+    queue = FakeQueue([_lease(run_id), _lease(run_id)])
+    started = []
+
+    async def handle(lease: ExecutionLease) -> None:
+        started.append(lease.job_id)
+
+    def runner_for(activities: list[str]) -> ActivityRunner:
+        runner = ActivityRunner(
+            engine=None,  # type: ignore[arg-type]
+            principal=Principal(uuid4()),
+            handlers={"agent_turn": handle, "candidate_validation": handle},
+            lease_owner="test-worker",
+            queue=queue,  # type: ignore[arg-type]
+        )
+        runner._next_due_activity = lambda run: (activities[0], False)  # type: ignore[method-assign]
+        runner._activity_for_lease = lambda lease: activities.pop(0)  # type: ignore[method-assign]
+        return runner
+
+    receipt = asyncio.run(
+        runner_for(["agent_turn", "candidate_validation"]).run_admitted(
+            run_id, max_jobs=2, max_seconds=179
+        )
+    )
+    assert (receipt.jobs_started, receipt.stop_reason) == (1, RunnerStopReason.TIME_LIMIT)
+
+    # As the first job of a drain it always runs, so it cannot be starved.
+    receipt = asyncio.run(
+        runner_for(["candidate_validation", "agent_turn"]).run_admitted(
+            run_id, max_jobs=1, max_seconds=179
+        )
+    )
+    assert receipt.jobs_started == 1
+    assert len(started) == 2
+
+
+def test_failed_handler_is_recorded_once_and_its_error_still_surfaces() -> None:
+    run_id = uuid4()
+    recorded = []
+
+    async def handle(lease: ExecutionLease) -> None:
+        # A timeout inside the handler is a failure, not the runner's own limit.
+        raise TimeoutError("inner")
+
+    runner = ActivityRunner(
+        engine=None,  # type: ignore[arg-type]
+        principal=Principal(uuid4()),
+        handlers={"known": handle},
+        lease_owner="test-worker",
+        queue=FakeQueue([_lease(run_id), _lease(run_id)]),  # type: ignore[arg-type]
+    )
+    runner._next_due_activity = lambda selected: ("known", False)  # type: ignore[method-assign]
+    runner._activity_for_lease = lambda lease: "known"  # type: ignore[method-assign]
+    runner._record_failure = (  # type: ignore[method-assign]
+        lambda lease, activity, error: recorded.append((lease.run_id, activity, str(error)))
+    )
+
+    with pytest.raises(TimeoutError, match="inner"):
+        asyncio.run(runner.run_admitted(run_id, max_jobs=2, max_seconds=1))
+
+    assert recorded == [(run_id, "known", "inner")]
+
+
 @pytest.mark.parametrize("seconds", [float("nan"), float("inf"), float("-inf"), True])
 def test_runner_rejects_invalid_time_bounds(seconds: float) -> None:
     runner = ActivityRunner(

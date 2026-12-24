@@ -4,6 +4,10 @@ T28 adds an owner review screen at `/runs/{run_id}/review`. The run timeline lin
 into it. File navigation, a bounded source diff, baseline/candidate validation,
 exact manifest and digest, expiry, cumulative resource usage, and the remaining
 rework allowance are shown together. Repository content is rendered as text.
+Each file in the diff starts with a `diff --git a/<path> b/<path>` header, which
+is how the console splits it. Only a line feed starts a new diff line, so other
+line separators inside a change cannot imitate a header. Invisible and
+text-reordering characters are spelled out, for example `<U+202E>`. A file cut from a shortened diff says so.
 Desktop uses file navigation beside the diff; narrow screens stack the sections.
 
 The API exposes `GET /api/v1/runs/{run_id}/review` and
@@ -21,7 +25,9 @@ receipt commit with its state change; the owner-scoped idempotency key retains
 its input hash and response for 24 hours. A conflicting payload under that key
 fails. Repeating the same changes decision under another key must match the
 original feedback. The UI keeps the same key and payload when retrying an
-uncertain request, and refreshes current state after a conflict.
+uncertain request, and refreshes current state after a conflict. After a
+decision it keeps the reviewed candidate on screen with the recorded result. A
+later visit to a closed review says that it is closed and links to the run.
 
 Changes increment revision 0 to 1, then 1 to 2, and queue a new replay-safe agent
 turn. A third rework round fails; approval/rejection remain available for the

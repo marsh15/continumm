@@ -73,9 +73,12 @@ _T27_PERIOD = "t27-approval-fixture"
 class _FactsProvider:
     facts: RepositoryPublicationFacts
     calls: int = 0
+    failure_code: str | None = None
 
     async def current(self, repository_id: int, github_user_id: int) -> RepositoryPublicationFacts:
         self.calls += 1
+        if self.failure_code is not None:
+            raise ApprovalError(self.failure_code)
         if self.facts.repository_id != repository_id or self.facts.github_user_id != github_user_id:
             raise ApprovalError("repository_access_denied")
         return self.facts

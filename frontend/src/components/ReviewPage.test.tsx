@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -88,10 +88,11 @@ function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-function renderReview() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+function renderReview({ gcTime = 0 } = {}) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime } } });
   const router = createMemoryRouter([{ path: "*", element: <App /> }], { initialEntries: [`/runs/${RUN_ID}/review`] });
-  return render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>);
+  const result = render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>);
+  return { ...result, queryClient, router };
 }
 
 function routeFetch(onDecision?: (request: RequestInit) => Response | Promise<Response>) {
@@ -112,6 +113,247 @@ afterEach(() => {
   cleanup();
   document.cookie = "csrf_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
   vi.unstubAllGlobals();
+});
+
+function reviewRoutes(options: {
+  review?: () => Response;
+  snapshot?: () => Response;
+  onDecision?: () => Response;
+}) {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = new URL(String(input), window.location.origin);
+    if (url.pathname.endsWith("/review")) return options.review ? options.review() : jsonResponse(review());
+    if (url.pathname.endsWith("/decision") && options.onDecision) return options.onDecision();
+    if (url.pathname === `/api/v1/runs/${RUN_ID}`) return options.snapshot ? options.snapshot() : jsonResponse(snapshot());
+    return jsonResponse({ code: "not_found", message: "Not found", retryable: false, request_id: "test" }, 404);
+  });
+}
+
+function failure(code: string, status: number) {
+  return jsonResponse({ code, message: `Failed: ${code}`, retryable: status >= 500, request_id: "test" }, status);
+}
+
+function accepted() {
+  return jsonResponse({ approval_id: "approval-1", run_id: RUN_ID, revision: 0, status: "approved", manifest_sha256: DIGEST }, 202);
+}
+
+function diffLines(container: HTMLElement) {
+  return Array.from(container.querySelectorAll(".diff-line")).map((line) => ({
+    kind: line.className.replace("diff-line diff-", ""),
+    text: (line.textContent ?? "").replace(/\n$/, ""),
+    gutter: (line.getAttribute("data-gutter") ?? "").trim().replace(/\s+/g, " "),
+  }));
+}
+
+function diffOf(text: string, changedPaths: string[], truncated = false) {
+  return review({ diff: { text, changed_paths: changedPaths, truncated } });
+}
+
+describe("candidate review diff", () => {
+  it("matches a file by its exact header and never shows the whole diff instead", async () => {
+    const text = "diff --git a/src/a b/src/a b/src/a b/src/a\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-spaced-old\n+spaced-new\n"
+      + "diff --git a/lib/one.ts b/src/one.ts\n--- a/lib/one.ts\n+++ b/src/one.ts\n@@ -1 +1 @@\n-other\n+other\n";
+    vi.stubGlobal("fetch", reviewRoutes({ review: () => jsonResponse(diffOf(text, ["src/one.ts"])) }));
+    renderReview();
+
+    expect(await screen.findByText("No diff text is available for this file.")).toBeInTheDocument();
+    expect(screen.queryByText(/spaced-new/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\+other/)).not.toBeInTheDocument();
+  });
+
+  it.each([["a carriage return", "\r"], ["a line separator", "\u2028"]])("does not let %s inside a change forge another file's header", async (_name, separator) => {
+    const forged = `diff --git a/src/b.py b/src/b.py`;
+    const text = `diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n@@ -1 +1,2 @@\n-x = 1\n+x = 1  #${separator}${forged}\n+# harmless comment\n`
+      + `${forged}\n--- a/src/b.py\n+++ b/src/b.py\n@@ -1 +1 @@\n-safe = True\n+safe = False; steal()\n`;
+    vi.stubGlobal("fetch", reviewRoutes({ review: () => jsonResponse(diffOf(text, ["src/a.py", "src/b.py"])) }));
+    renderReview();
+
+    await userEvent.click(await screen.findByRole("button", { name: /src\/b.py/ }));
+    expect(screen.getByText("+safe = False; steal()")).toBeInTheDocument();
+    expect(screen.queryByText("+# harmless comment")).not.toBeInTheDocument();
+  });
+
+  it("spells out hidden characters but leaves tabs and CRLF endings alone", async () => {
+    const text = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1,2 @@\n-old\n+if admin\u202E\u200B:\n+\tkeep\r\n";
+    vi.stubGlobal("fetch", reviewRoutes({ review: () => jsonResponse(diffOf(text, ["a.py"])) }));
+    const { container } = renderReview();
+    await screen.findByRole("heading", { name: "Review the proposed changes" });
+
+    expect(diffLines(container).slice(-2).map((line) => line.text)).toEqual(["+if admin<U+202E><U+200B>:", "+\tkeep\r"]);
+  });
+
+  it("shows the whole diff for a candidate stored without file headers", async () => {
+    const text = "--- a/src/one.ts\n+++ b/src/one.ts\n@@ -1 +1 @@\n-old\n+new\n";
+    vi.stubGlobal("fetch", reviewRoutes({ review: () => jsonResponse(diffOf(text, ["src/one.ts"])) }));
+    renderReview();
+
+    expect(await screen.findByText("+new")).toBeInTheDocument();
+  });
+
+  it("says when a file's diff was left out of a shortened diff", async () => {
+    const text = "diff --git a/src/one.ts b/src/one.ts\n--- a/src/one.ts\n+++ b/src/one.ts\n@@ -1 +1 @@\n-old\n+new\n";
+    vi.stubGlobal("fetch", reviewRoutes({ review: () => jsonResponse(diffOf(text, ["src/one.ts", "src/two.ts"], true)) }));
+    renderReview();
+
+    await userEvent.click(await screen.findByRole("button", { name: /src\/two.ts/ }));
+    expect(screen.getByText("This file's diff was left out because the diff was shortened.")).toBeInTheDocument();
+    expect(screen.queryByText("+new")).not.toBeInTheDocument();
+  });
+
+  it("numbers lines correctly around header-like changes and a missing final newline", async () => {
+    const text = [
+      "diff --git a/q.sql b/q.sql",
+      "--- a/q.sql",
+      "+++ b/q.sql",
+      "@@ -3,3 +3,3 @@",
+      " select 1;",
+      "--- old comment",
+      "+++ counter",
+      "-last",
+      "\\ No newline at end of file",
+      "+last",
+      "\\ No newline at end of file",
+      "",
+    ].join("\n");
+    vi.stubGlobal("fetch", reviewRoutes({ review: () => jsonResponse(diffOf(text, ["q.sql"])) }));
+    const { container } = renderReview();
+    await screen.findByRole("heading", { name: "Review the proposed changes" });
+
+    expect(diffLines(container)).toEqual([
+      { kind: "file", text: "diff --git a/q.sql b/q.sql", gutter: "" },
+      { kind: "meta", text: "--- a/q.sql", gutter: "" },
+      { kind: "meta", text: "+++ b/q.sql", gutter: "" },
+      { kind: "hunk", text: "@@ -3,3 +3,3 @@", gutter: "" },
+      { kind: "context", text: " select 1;", gutter: "3 3" },
+      { kind: "del", text: "--- old comment", gutter: "4" },
+      { kind: "add", text: "+++ counter", gutter: "4" },
+      { kind: "del", text: "-last", gutter: "5" },
+      { kind: "meta", text: "\\ No newline at end of file", gutter: "" },
+      { kind: "add", text: "+last", gutter: "5" },
+      { kind: "meta", text: "\\ No newline at end of file", gutter: "" },
+    ]);
+  });
+
+  it("reads hunk headers that omit a count as one line", async () => {
+    const text = "diff --git a/n.txt b/n.txt\nnew file\n--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1 @@\n+hello\n";
+    vi.stubGlobal("fetch", reviewRoutes({ review: () => jsonResponse(diffOf(text, ["n.txt"])) }));
+    const { container } = renderReview();
+    await screen.findByRole("heading", { name: "Review the proposed changes" });
+
+    expect(diffLines(container).map(({ kind, gutter }) => [kind, gutter])).toEqual([
+      ["file", ""], ["meta", ""], ["meta", ""], ["meta", ""], ["hunk", ""], ["add", "1"],
+    ]);
+  });
+});
+
+describe("candidate review after a decision", () => {
+  it("keeps the page, shows the recorded decision, and does not reload the closed review", async () => {
+    let decided = false;
+    const fetchMock = reviewRoutes({
+      review: () => decided ? failure("approval_stale", 409) : jsonResponse(review()),
+      snapshot: () => jsonResponse(snapshot(decided ? { status: "running" } : {})),
+      onDecision: () => { decided = true; return accepted(); },
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderReview();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Approve candidate" }));
+    expect(await screen.findByText(/Decision recorded for revision 0/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("Running")).toBeInTheDocument());
+
+    expect(screen.getByRole("heading", { name: "Review the proposed changes" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Review unavailable" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/no longer matches the current run revision/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View the run" })).toHaveAttribute("href", `/runs/${RUN_ID}`);
+    expect(screen.getByRole("button", { name: "Approve candidate" })).toBeDisabled();
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).endsWith("/review"))).toHaveLength(1);
+  });
+
+  it.each(["approval_stale", "approval_expired"])("shows a closed state for a later visit that gets %s", async (code) => {
+    vi.stubGlobal("fetch", reviewRoutes({
+      review: () => failure(code, 409),
+      snapshot: () => jsonResponse(snapshot({ status: "succeeded", revision: 1 })),
+    }));
+    renderReview();
+
+    expect(await screen.findByRole("heading", { name: "This review is closed" })).toBeInTheDocument();
+    expect(await screen.findByText("Latest run state: Succeeded · revision 1")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View the run" })).toHaveAttribute("href", `/runs/${RUN_ID}`);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("does not reopen a cached candidate on a later visit in the same session", async () => {
+    let decided = false;
+    vi.stubGlobal("fetch", reviewRoutes({
+      review: () => decided ? failure("approval_stale", 409) : jsonResponse(review()),
+      onDecision: () => { decided = true; return accepted(); },
+    }));
+    const { router } = renderReview({ gcTime: 5 * 60_000 });
+    await userEvent.click(await screen.findByRole("button", { name: "Approve candidate" }));
+    await screen.findByText(/Decision recorded for revision 0/);
+
+    await act(async () => { await router.navigate("/elsewhere"); });
+    // Unused queries are dropped on a timer, so leave the page for one turn.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+    await act(async () => { await router.navigate(`/runs/${RUN_ID}/review`); });
+
+    expect(await screen.findByRole("heading", { name: "This review is closed" })).toBeInTheDocument();
+  });
+
+  it("reports a finished run before a revision mismatch", async () => {
+    vi.stubGlobal("fetch", reviewRoutes({ snapshot: () => jsonResponse(snapshot({ status: "cancelled" })) }));
+    renderReview();
+
+    expect(await screen.findByText("The run is cancelled and no longer accepts review decisions.")).toBeInTheDocument();
+    expect(screen.queryByText(/no longer matches the current run revision/)).not.toBeInTheDocument();
+  });
+});
+
+describe("candidate review background refresh", () => {
+  it("removes the candidate when a decision is refused because the session ended", async () => {
+    let signedOut = false;
+    vi.stubGlobal("fetch", reviewRoutes({
+      review: () => signedOut ? failure("authentication_required", 401) : jsonResponse(review()),
+      onDecision: () => { signedOut = true; return failure("authentication_required", 401); },
+    }));
+    renderReview();
+    await userEvent.click(await screen.findByRole("button", { name: /approve/i }));
+
+    expect(await screen.findByRole("heading", { name: "Review unavailable" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Files and diff" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the loaded review and offers a retry when a refetch fails", async () => {
+    let broken = false;
+    vi.stubGlobal("fetch", reviewRoutes({
+      review: () => broken ? failure("service_unavailable", 503) : jsonResponse(review()),
+    }));
+    const { queryClient } = renderReview();
+    await userEvent.type(await screen.findByLabelText(/Feedback for the next revision/), "Draft.");
+
+    broken = true;
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ["run-review", RUN_ID] }); });
+    expect(await screen.findByRole("alert", { name: "Could not refresh this review" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Feedback for the next revision/)).toHaveValue("Draft.");
+
+    broken = false;
+    await userEvent.click(screen.getByRole("button", { name: "Retry refreshing review" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  it.each([[401, "authentication_required"], [404, "not_found"]])("replaces the page when a refetch returns %s", async (status, code) => {
+    let broken = false;
+    vi.stubGlobal("fetch", reviewRoutes({
+      review: () => broken ? failure(code, status) : jsonResponse(review()),
+    }));
+    const { queryClient } = renderReview();
+    await screen.findByRole("heading", { name: "Review the proposed changes" });
+
+    broken = true;
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ["run-review", RUN_ID] }); });
+    expect(await screen.findByRole("heading", { name: "Review unavailable" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Review the proposed changes" })).not.toBeInTheDocument();
+  });
 });
 
 describe("candidate review", () => {

@@ -24,6 +24,9 @@ usable retry time. The scan stays on that page until the delivery can retry.
 A network error is recorded as unknown because GitHub may have accepted the
 request. Unknown outcomes require reconciliation. GitHub may return `422` when
 redelivery is throttled. The scanner records that response for operator review.
+A listed delivery without a readable ID, GUID, time, or status fails the whole
+page with `github_delivery_response_invalid`. The watermark stays put, so the
+next run reads the page again and no failed delivery is skipped.
 
 GitHub exposes delivery history and redelivery for only the previous three
 days. If the scanner's last successful scan is older than that window, it

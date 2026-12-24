@@ -1,6 +1,6 @@
 # Contributing
 
-Continumm v1.0.0 is a finished reference release. Bug reports, test gaps, and
+Continumm v1 is a finished reference release. Bug reports, test gaps, and
 small focused fixes are welcome. Large features are unlikely to be merged
 without an issue discussing them first.
 

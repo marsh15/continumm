@@ -4,27 +4,36 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import logging
 import math
 import time
 from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import Engine, text
 
+from continuum_api.runtime.activity_failures import classify_activity_failure
 from continuum_api.runtime.leases import (
     HEARTBEAT_INTERVAL_SECONDS,
     LEASE_DURATION_SECONDS,
     ExecutionLease,
+    LeaseLost,
     QueueService,
 )
-from continuum_api.runtime.persistence import Principal, RuntimeRepository
+from continuum_api.runtime.persistence import Principal, ReplayPolicy, RuntimeRepository
 from continuum_api.runtime.scheduler import FailureClass, RuntimeRecoveryService
+
+logger = logging.getLogger(__name__)
 
 MAX_RUNNER_JOBS = 100
 MAX_RUNNER_SECONDS = 300.0
+# Interrupting a validation wastes its sandbox budget, so it is never started
+# with only the tail of a drain left. The next drain runs it first.
+_MIN_REMAINING_SECONDS = {"candidate_validation": 180.0}
 ActivityHandler = Callable[[ExecutionLease], Coroutine[Any, Any, object]]
 
 
@@ -55,8 +64,9 @@ class RunnerReceipt:
 class ActivityRunner:
     """Run registered async handlers for one admitted run, one lease at a time.
 
-    Handlers own durable result transitions. The runner only claims, heartbeats,
-    and dispatches; it never retries a handler or interprets its return value.
+    Handlers own durable result transitions. The runner claims, heartbeats and
+    dispatches. When a handler raises, it records the failure under the bounded
+    retry policy and re-raises, so a failed step never holds its run open.
     """
 
     def __init__(
@@ -121,6 +131,8 @@ class ActivityRunner:
                 return RunnerReceipt(run_id, jobs_started, reason)
             if activity not in self._handlers:
                 raise UnknownActivity(f"runtime_activity_unregistered:{activity}")
+            if jobs_started and remaining < _MIN_REMAINING_SECONDS.get(activity, 0.0):
+                return RunnerReceipt(run_id, jobs_started, RunnerStopReason.TIME_LIMIT)
 
             lease = await asyncio.to_thread(self._queue.claim_one, self._lease_owner, run_id=run_id)
             if lease is None:
@@ -140,11 +152,18 @@ class ActivityRunner:
             remaining = max_seconds - (time.monotonic() - started_at)
             if remaining <= 0:
                 return RunnerReceipt(run_id, jobs_started, RunnerStopReason.TIME_LIMIT)
+            time_limit = asyncio.timeout(remaining)
             try:
-                async with asyncio.timeout(remaining):
+                async with time_limit:
                     await self._dispatch_with_heartbeat(lease, self._handlers[activity])
-            except TimeoutError:
-                return RunnerReceipt(run_id, jobs_started, RunnerStopReason.TIME_LIMIT)
+            except LeaseLost:
+                # Another worker or a cancellation owns this job now.
+                raise
+            except Exception as error:
+                if isinstance(error, TimeoutError) and time_limit.expired():
+                    return RunnerReceipt(run_id, jobs_started, RunnerStopReason.TIME_LIMIT)
+                await asyncio.to_thread(self._record_failure, lease, activity, error)
+                raise
 
         return RunnerReceipt(run_id, jobs_started, RunnerStopReason.JOB_LIMIT)
 
@@ -186,6 +205,47 @@ class ActivityRunner:
         finally:
             heartbeat_task.cancel()
             await asyncio.gather(heartbeat_task, return_exceptions=True)
+
+    def _record_failure(self, lease: ExecutionLease, activity: str, error: Exception) -> None:
+        """Persist the outcome of a failed handler; the caller re-raises its error."""
+        try:
+            failure = classify_activity_failure(
+                activity, self._replay_policy(lease), lease.generation, error
+            )
+            RuntimeRecoveryService(self._engine, self._principal).fail_attempt(
+                lease=lease,
+                failure_class=failure.failure_class,
+                retry_after=(
+                    None if failure.retry_delay is None else datetime.now(UTC) + failure.retry_delay
+                ),
+                reason_code=failure.reason_code,
+                exhausted_run_status=failure.exhausted_run_status,
+            )
+        except LeaseLost:
+            # The handler already recorded its own outcome, or the lease moved on.
+            return
+        except Exception as recording_error:
+            # Lease expiry recovers the job if its failure cannot be stored now.
+            logger.warning(
+                "activity_failure_not_recorded error_type=%s", type(recording_error).__name__
+            )
+
+    def _replay_policy(self, lease: ExecutionLease) -> ReplayPolicy:
+        with self._engine.begin() as connection:
+            RuntimeRepository(connection, self._principal)
+            return ReplayPolicy(
+                connection.execute(
+                    text(
+                        "SELECT replay_policy FROM runtime_private.jobs "
+                        "WHERE owner_id=:owner_id AND run_id=:run_id AND job_id=:job_id"
+                    ),
+                    {
+                        "owner_id": lease.owner_id,
+                        "run_id": lease.run_id,
+                        "job_id": lease.job_id,
+                    },
+                ).scalar_one()
+            )
 
     def _next_due_activity(self, run_id: UUID) -> tuple[str | None, bool]:
         """Return the next activity and whether the run has work waiting for later."""

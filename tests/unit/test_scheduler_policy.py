@@ -154,3 +154,18 @@ def test_unsafe_or_terminal_failure_classes_never_retry(
     assert decision.attempt_status is attempt_status
     assert decision.job_status == "failed" and decision.step_status is StepStatus.FAILED
     assert not decision.retry_scheduled
+
+
+def test_exhausted_retries_can_hand_the_run_to_an_operator() -> None:
+    exhausted = plan_failure(
+        FailureClass.TRANSIENT_READ,
+        2,
+        database_now=datetime(2026, 10, 11, tzinfo=UTC),
+        run_deadline=None,
+        retry_after=None,
+        exhausted_run_status=RunStatus.NEEDS_ATTENTION,
+    )
+
+    assert exhausted.run_status is RunStatus.NEEDS_ATTENTION
+    assert exhausted.job_status == "failed"
+    assert exhausted.event_type == "job.retry_exhausted"

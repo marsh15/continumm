@@ -86,12 +86,20 @@ class RuntimeRecoveryService:
         lease: ExecutionLease,
         failure_class: FailureClass,
         retry_after: datetime | None = None,
+        reason_code: str | None = None,
+        exhausted_run_status: RunStatus = RunStatus.FAILED,
     ) -> FailureReceipt:
         if lease.owner_id != self._principal.account_id:
             raise LeaseLost("runtime_lease_owner_mismatch")
         _validate_retry_after(retry_after)
         return _retry_database_only(
-            lambda: self._fail_attempt_once(lease, FailureClass(failure_class), retry_after)
+            lambda: self._fail_attempt_once(
+                lease,
+                FailureClass(failure_class),
+                retry_after,
+                reason_code,
+                exhausted_run_status,
+            )
         )
 
     def _fail_attempt_once(
@@ -99,6 +107,8 @@ class RuntimeRecoveryService:
         lease: ExecutionLease,
         failure_class: FailureClass,
         retry_after: datetime | None,
+        reason_code: str | None,
+        exhausted_run_status: RunStatus,
     ) -> FailureReceipt:
         with self._engine.begin() as connection:
             repository = RuntimeRepository(connection, self._principal)
@@ -116,6 +126,7 @@ class RuntimeRecoveryService:
                 database_now=locked.database_now,
                 run_deadline=locked.run_deadline_at,
                 retry_after=retry_after,
+                exhausted_run_status=exhausted_run_status,
             )
             attempt_update = connection.execute(
                 text(
@@ -199,6 +210,7 @@ class RuntimeRecoveryService:
                 payload={
                     "attempt_id": str(lease.attempt_id),
                     "failure_class": failure_class.value,
+                    "reason_code": reason_code,
                     "failure_count": decision.failure_count,
                     "job_id": str(lease.job_id),
                     "retry_at": (
@@ -495,6 +507,7 @@ def plan_failure(
     database_now: datetime,
     run_deadline: datetime | None,
     retry_after: datetime | None,
+    exhausted_run_status: RunStatus = RunStatus.FAILED,
     jitter: Callable[[float, float], float] = random.uniform,
 ) -> FailureDecision:
     """Resolve the bounded T10 policy without performing persistence."""
@@ -560,7 +573,7 @@ def plan_failure(
             attempt_status=AttemptStatus.RETRYABLE_FAILURE,
             job_status="failed",
             step_status=StepStatus.FAILED,
-            run_status=RunStatus.FAILED,
+            run_status=exhausted_run_status,
             failure_count=next_failure_count,
             available_at=None,
             capacity_resume_at=None,

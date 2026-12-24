@@ -9,6 +9,7 @@ from uuid import UUID
 
 import pytest
 
+import continuum_api.runtime.wake_worker as wake_worker_module
 from continuum_api.runtime.wake_worker import (
     BoundedWakeWorker,
     DrainLease,
@@ -394,3 +395,47 @@ def test_status_lookup_cancellation_obeys_outer_worker_deadline():
 def test_status_comment_bound_is_validated():
     with pytest.raises(ValueError, match="status_comments"):
         _worker(FakeWakeStore(), max_status_comments=11)
+
+
+def test_overdue_work_is_expired_before_anything_else_and_never_blocks_the_drain() -> None:
+    order: list[str] = []
+    store = FakeWakeStore(runs=[RunWork(UUID(int=3), UUID(int=4))])
+
+    async def expire() -> None:
+        order.append("expire")
+        raise RuntimeError("database unavailable")
+
+    async def workflow(run: RunWork, max_jobs: int, max_seconds: float) -> object:
+        order.append("run")
+        return SimpleNamespace(run_id=run.run_id, jobs_started=1, stop_reason="waiting")
+
+    receipt = asyncio.run(
+        _worker(store, run_workflow=workflow, expire_overdue=expire).run(_request())
+    )
+
+    assert order == ["expire", "run"]
+    assert receipt.completed
+
+
+@pytest.mark.parametrize("first_run_fails", [False, True])
+def test_second_run_is_left_due_when_little_of_the_window_remains(
+    monkeypatch: pytest.MonkeyPatch, first_run_fails: bool
+) -> None:
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(wake_worker_module.time, "monotonic", lambda: clock.now)
+    store = FakeWakeStore(
+        runs=[RunWork(UUID(int=3), UUID(int=4)), RunWork(UUID(int=3), UUID(int=5))]
+    )
+    started = []
+
+    async def workflow(run: RunWork, max_jobs: int, max_seconds: float) -> object:
+        started.append((run.run_id, max_seconds))
+        clock.now += 130
+        if first_run_fails:
+            raise RuntimeError("handler failed late")
+        return SimpleNamespace(run_id=run.run_id, jobs_started=1, stop_reason="waiting")
+
+    receipt = asyncio.run(_worker(store, run_workflow=workflow).run(_request()))
+
+    assert started == [(UUID(int=4), 300.0)]
+    assert (receipt.status, receipt.runs_started) == ("partial", 0 if first_run_fails else 1)

@@ -1075,9 +1075,13 @@ class ApprovalService:
             approval_ids: tuple[UUID, ...] = tuple(
                 connection.execute(
                     text(
-                        "SELECT approval_id FROM runtime_private.approvals "
-                        "WHERE owner_id=:owner AND status IN ('pending','approved') "
-                        "AND expires_at<=clock_timestamp() "
+                        "SELECT approval_id FROM runtime_private.approvals AS approval "
+                        "WHERE owner_id=:owner AND expires_at<=clock_timestamp() "
+                        # A finished run keeps the approval it was published under.
+                        "AND (status='pending' OR (status='approved' AND EXISTS ("
+                        "SELECT 1 FROM runtime_private.runs AS run "
+                        "WHERE run.owner_id=approval.owner_id AND run.run_id=approval.run_id "
+                        "AND run.status NOT IN ('succeeded','failed','cancelled','expired')))) "
                         "ORDER BY expires_at, approval_id LIMIT :limit"
                     ),
                     {"owner": self._principal.account_id, "limit": limit},
@@ -1600,10 +1604,9 @@ class ApprovalService:
             raise ApprovalConflict("approval_execution_mismatch")
         if operation not in context["manifest"]["requested_remote_operations"]:
             raise ApprovalConflict("approval_operation_not_in_manifest")
-        facts = await self._publication_facts.current(
+        facts = await self.assert_current_repository_write_access(
             context["repository_id"], context["github_user_id"]
         )
-        _validate_publication_facts(facts, context["repository_id"], context["github_user_id"])
         _validate_approved_base(context, facts)
         with self._engine.begin() as connection:
             RuntimeRepository(connection, self._principal)
