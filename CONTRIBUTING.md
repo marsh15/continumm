@@ -23,7 +23,8 @@ Node.js with npm. `make bootstrap` installs every locked toolchain.
 dedicated test databases, runs the suite with every database fixture enabled,
 then stops and deletes the cluster. It never connects to an existing server.
 Set `PG_BINDIR` if the binaries are not found, and `TARGET=tests/integration`
-(or any pytest path) to narrow the run.
+(or any pytest path) to narrow the run. `TEST_DB_WORKERS=4`, which CI uses, runs
+test files in parallel on four workers with one cluster each.
 
 `make demo-db` runs the [controlled demo](docs/demonstration.md) the same way,
 so it never needs a hand-configured database. The worker and migration tests use
