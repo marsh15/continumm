@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A newer push replaces the run still in progress for the same branch or pull request.
+concurrency:
+  group: local-quality-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   checks:
     runs-on: ubuntu-latest
