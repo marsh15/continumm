@@ -100,4 +100,5 @@ jobs:
       - name: Run the full backend suite on PostgreSQL
         env:
           PG_BINDIR: /usr/lib/postgresql/17/bin
+          TEST_DB_WORKERS: 4
         run: make test-db
